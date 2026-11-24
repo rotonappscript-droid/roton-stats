@@ -306,7 +306,10 @@ function tServicing(s, A){
     </tbody></table></div>` : '<div class="empty">No territory marked as sent. Set it in Setup.</div>'}
     ${SV.noContacts.length || SV.planned.length ? `<div class="flags">${SV.noContacts.length ? `<span class="flag bad">Sent, no contacts: ${esc(SV.noContacts.join(', '))}</span>` : ''}${SV.planned.length ? `<span class="flag">Planned: ${esc(SV.planned.join(', '))}</span>` : ''}</div>` : ''}</section>`;
   const leg = A.F.legacy ? `<div class="flags"><span class="flag">Imported week · top 60 stations · response rate undercounted</span></div>` : '';
-  return k + leg + attr + table;
+  const acts = (s.actions || []).filter(a => a.action).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const actPanel = `<section class="panel glass"><div class="ph"><h2>Extra actions</h2><span class="s">${acts.length || 'none yet · add them in Setup'}</span></div>
+    ${acts.length ? `<div class="tw"><table class="fixed"><thead><tr><th>Date</th><th>Territory</th><th>What we did</th><th class="r">Status</th></tr></thead><tbody>${acts.map(a => `<tr><td class="num muted" style="white-space:nowrap">${esc(a.date ? dFmt(a.date) : wk(a.week))}</td><td><b>${esc(a.country || '—')}</b></td><td>${esc(a.action)}</td><td class="r"><span class="act ${a.status === 'planned' ? 'find' : 'push'}">${esc(a.status || 'done')}</span></td></tr>`).join('')}</tbody></table></div>` : ''}</section>`;
+  return k + leg + attr + table + actPanel;
 }
 
 function tStreaming(s, A, Ap, sn, week, cmp){
@@ -329,6 +332,8 @@ function tStreaming(s, A, Ap, sn, week, cmp){
 /* ---- setup (territories, pluggers, licensing) ---- */
 /* pluggers, licensing, DJ promo: same model as the old app */
 const DEALS = {
+  actions: { title: 'Extra actions', add: 'Add action', list: '', status: ['done', 'planned'], stamp: 'week',
+    cols: [['country', 'Territory', 'countries'], ['action', 'What we did', ''], ['date', 'Date', '', 'date']], hint: 'e.g. Reminder after the YouTube results · second mailout to CHR stations' },
   pluggers: { title: 'Pluggers', add: 'Add plugger', list: 'pluggers', status: ['shown', 'planning to show', 'active', 'ended'], stamp: 'since',
     cols: [['region', 'Territory', 'countries'], ['name', 'Plugger', 'pluggers'], ['feedback', 'Feedback', '']] },
   licensing: { title: 'Licensing', add: 'Add licensing', list: 'licensors', status: ['shown', 'planning to show', 'sent', 'started', 'stopped'], stamp: 'week',
@@ -340,10 +345,10 @@ function dealTable(s, kind){
   const D = DEALS[kind], rows = s[kind] = s[kind] || [];
   const val = (r, k) => Array.isArray(r[k]) ? r[k].join(', ') : (r[k] || '');
   return `<section class="panel glass"><div class="ph"><h2>${D.title}</h2><span class="s">${rows.length || 'none'}</span></div>
-    ${rows.length ? `<div class="tw"><table class="deals"><thead><tr>${D.cols.map(c => `<th>${c[1]}</th>`).join('')}<th>Status</th><th>Since</th><th></th></tr></thead><tbody>
-    ${rows.map((r, i) => `<tr>${D.cols.map(([k, , dl]) => `<td><input class="cell-in" data-deal="${kind}:${i}:${k}" value="${esc(val(r, k))}" ${dl ? `list="dl-${dl}"` : ''} aria-label="${k}"></td>`).join('')}
+    ${rows.length ? `<div class="tw"><table class="deals"><thead><tr>${D.cols.map(c => `<th>${c[1]}</th>`).join('')}<th>Status</th>${kind === 'actions' ? '' : '<th>Since</th>'}<th></th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr>${D.cols.map(([k, , dl, type]) => `<td${k === 'action' ? ' class="wide"' : ''}><input class="cell-in" ${type ? `type="${type}"` : ''} data-deal="${kind}:${i}:${k}" value="${esc(val(r, k))}" ${dl ? `list="dl-${dl}"` : ''} aria-label="${k}"></td>`).join('')}
       <td><select class="pill sm" data-deal="${kind}:${i}:status" aria-label="Status">${D.status.map(o => `<option ${o === (r.status || 'shown') ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
-      <td class="muted mono" style="font-size:11px;white-space:nowrap">${esc(wk(r[D.stamp] || ''))}</td>
+      ${kind === 'actions' ? '' : `<td class="muted mono" style="font-size:11px;white-space:nowrap">${esc(wk(r[D.stamp] || ''))}</td>`}
       <td><button class="toggle" data-deal-rm="${kind}:${i}" aria-label="Remove">×</button></td></tr>`).join('')}
     </tbody></table></div>` : ''}
     <div class="row" style="margin-top:10px"><button class="btn sm" data-deal-add="${kind}">+ ${D.add}</button>${D.hint ? `<span class="note">${D.hint}</span>` : ''}</div></section>`;
@@ -361,7 +366,7 @@ function bindDeals(s, re){
     const r = s[kind][+i]; r[k] = k === 'countries' ? x.value.split(',').map(v => v.trim()).filter(Boolean) : x.value.trim(); autosave(s); });
   document.querySelectorAll('[data-deal-rm]').forEach(b => b.onclick = () => { const [kind, i] = b.dataset.dealRm.split(':'); s[kind].splice(+i, 1); re(); });
   document.querySelectorAll('[data-deal-add]').forEach(b => b.onclick = () => { const kind = b.dataset.dealAdd, D = DEALS[kind], r = { status: 'shown' };
-    D.cols.forEach(([k]) => r[k] = k === 'countries' ? [] : ''); r[D.stamp] = S.E.weekLabelFor(new Date()); (s[kind] = s[kind] || []).push(r); re();
+    D.cols.forEach(([k]) => r[k] = k === 'countries' ? [] : k === 'date' ? new Date().toISOString().slice(0, 10) : ''); r[D.stamp] = S.E.weekLabelFor(new Date()); if (kind === 'actions') r.status = 'done'; (s[kind] = s[kind] || []).push(r); re();
     setTimeout(() => { const ins = document.querySelectorAll(`[data-deal^="${kind}:${s[kind].length - 1}:"]`); if (ins[0]) ins[0].focus(); }, 30); });
 }
 // names typed in the deal tables join the suggestion lists
@@ -384,7 +389,7 @@ function setupPanel(s){
       <td class="r"><button class="toggle" data-rm="${i}" aria-label="Remove ${esc(t.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">No territories yet.</div>'}
     <div class="row" style="margin-top:10px"><select class="pill" id="addTerr" aria-label="Add territory"><option value="">+ Add territory</option>${S.E.COUNTRIES.filter(c => !T.some(t => t.name === c)).map(c => `<option>${esc(c)}</option>`).join('')}</select></div></section>
-  ${dealTable(s, 'pluggers')}${dealTable(s, 'licensing')}${dealTable(s, 'djpromo')}
+  ${dealTable(s, 'actions')}${dealTable(s, 'pluggers')}${dealTable(s, 'licensing')}${dealTable(s, 'djpromo')}
   <section class="panel glass"><div class="ph"><h2>Track</h2></div><div class="row">
     <label class="note" for="ssid">Songstats ID</label><input id="ssid" class="search" style="max-width:160px" value="${esc(s.songstatsId || '')}" placeholder="e.g. 75j2lkun">
     <span style="flex:1"></span><button class="btn" id="btnArchive">${s.archived ? 'Bring back' : 'Archive'}</button><button class="btn primary" id="btnSave">Save changes</button></div>
