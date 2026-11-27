@@ -482,7 +482,7 @@ async function viewWeek(){
   const ssApi = sid => meta && meta.tracks && meta.tracks[sid] && meta.tracks[sid].ok, ssOk = sid => ssApi(sid) || !!S.inbox.zips[sid];
   const ssCount = active.filter(s => ssOk(s.id)).length;
   const synced = meta && meta.syncedAt ? new Date(meta.syncedAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : null;
-  const rmTracks = S.inbox.rm ? active.filter(s => S.E.norm(S.inbox.rm.text).includes(S.E.norm(s.name).slice(0, 12))).length : 0;
+  const rm = S.inbox.rm ? S.E.radiomonCheck(S.inbox.rm.text, active.map(s => s.name)) : null;
   const ready = active.filter(s => ssOk(s.id) || bySong[s.id]);
   $('#wk').outerHTML = `<section class="steps">
     <div class="step glass"><div class="sn"><b>STEP 1 · ${meta ? 'AUTOMATIC' : 'YOU'}</b><i class="dot ${ssCount ? 'ok' : 'warn'}"></i></div><h3>Songstats</h3>
@@ -499,7 +499,10 @@ async function viewWeek(){
     <div class="step glass"><div class="sn"><b>STEP 3 · YOU</b><i class="dot ${S.inbox.rm ? 'ok' : 'warn'}"></i></div><h3>Radiomonitor</h3>
       <p class="mono" style="font-size:12px">${S.inbox.rm ? '1 file' : '0 files'} · one file, all tracks</p>
       <label class="drop" id="dropRM"><input type="file" accept=".csv,.xlsx,.xls" hidden id="fileRM"><b>Drop the Radiomonitor file</b><br>CSV or Excel</label>
-      ${S.inbox.rm ? `<p class="note"><b>${esc(S.inbox.rm.name)}</b> · ${rmTracks} of our tracks found in it.</p>` : '<p class="note">Optional · positions carry over</p>'}</div>
+      ${rm ? `<p class="note"><b>${esc(S.inbox.rm.name)}</b> · ${active.length - rm.missing.length} of ${active.length} tracks in it.</p>
+      ${rm.missing.length ? `<p class="mono" style="font-size:12px;margin:10px 0 4px">MISSING FROM THE REPORT · ${rm.missing.length}</p>
+      <ul class="checklist">${active.filter(s => rm.missing.includes(s.name)).map(s => `<li><span class="tick">✓</span><span class="nm">${esc(s.name)}</span><span class="faint mono" style="font-size:11px">${esc(artistOf(s))}</span></li>`).join('')}</ul>` : '<p class="note">All active tracks are in the report.</p>'}
+      ${rm.listed.length ? `<p class="note">In the file but with no chart position this week: ${esc(rm.listed.join(', '))}</p>` : ''}` : '<p class="note">Optional · positions carry over</p>'}</div>
   </section>
   <section class="buildbar glass"><div class="grow"><b>Build ${esc(week)}</b><div class="note mono">${ready.length}/${active.length} ready${built.size ? ` · ${built.size} built (rebuild replaces)` : ''} · partner PDFs follow</div><div class="progress"><i id="prog"></i></div></div>
     <button class="btn primary" id="btnBuild" ${ready.length ? '' : 'disabled'}>Build week</button></section>`;

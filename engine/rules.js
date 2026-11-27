@@ -145,22 +145,41 @@ function streamStats_(text){
 }
 
 /* ---------- radiomonitor airplay for a track ---------- */
+// the row for a track: same title, or one title contains the other (blank title rows never match)
+function rmRowIdx_(rows, trackDisplay){
+  var want = norm_(trackDisplay); if (!want) return -1;
+  for (var i=1;i<rows.length;i++){
+    var t = norm_(rows[i][1]); if (!t) continue;
+    if (t === want || t.indexOf(want)>=0 || want.indexOf(t)>=0) return i;
+  }
+  return -1;
+}
+function rmPositions_(header, row){
+  var out=[];
+  for (var c=2;c<header.length;c++){
+    var val = String(row[c]||'').trim();
+    if (val && val !== '-'){ var p=parseInt(val,10); if(!isNaN(p)) out.push([String(header[c]).trim(), p]); }
+  }
+  out.sort(function(a,b){ return a[1]-b[1]; });   // best (lowest) first
+  return out;
+}
 function radioMonitor_(text, trackDisplay){
   if (!text) return [];
+  var rows = Utilities.parseCsv(text), i = rmRowIdx_(rows, trackDisplay);
+  return i < 0 ? [] : rmPositions_(rows[0], rows[i]);
+}
+// which of our tracks the Radiomonitor file covers, with the same matching the build uses
+function radiomonCheck_(text, names){
+  var res = { charting: [], listed: [], missing: [] };
+  if (!text) return res;
   var rows = Utilities.parseCsv(text);
-  var header = rows[0]; var want = norm_(trackDisplay);
-  for (var i=1;i<rows.length;i++){
-    if (norm_(rows[i][1]) === want || norm_(rows[i][1]).indexOf(want)>=0 || want.indexOf(norm_(rows[i][1]))>=0){
-      var out=[];
-      for (var c=2;c<header.length;c++){
-        var val = String(rows[i][c]||'').trim();
-        if (val && val !== '-'){ var p=parseInt(val,10); if(!isNaN(p)) out.push([String(header[c]).trim(), p]); }
-      }
-      out.sort(function(a,b){ return a[1]-b[1]; });   // best (lowest) first
-      return out;
-    }
-  }
-  return [];
+  (names || []).forEach(function(n){
+    var i = rmRowIdx_(rows, n);
+    if (i < 0) res.missing.push(n);
+    else if (rmPositions_(rows[0], rows[i]).length) res.charting.push(n);
+    else res.listed.push(n);
+  });
+  return res;
 }
 
 /* ---------- compute facts for one track ---------- */
@@ -1354,7 +1373,7 @@ return {
   flushToClassify: flushToClassify_, weeklyContacts: buildWeeklyContacts_, songFor: songFor_, songKey: songKey_,
   trackSnaps: trackSnaps_, radioContacts: radioContacts_, contactListInfo: contactListInfo_, contactListCounts: contactListCounts_,
   human: human_, fmtInt: fmtInt_, rmName: rmName_, weekLabelFor: weekLabelFor_, repWeekIdx: repWeekIdx_, norm: norm_, ctryKey: ctryKey_,
-  releaseInfo: releaseInfo_, stationCore: stationCore_, parseCsv: Utilities.parseCsv, HOME_MARKET: HOME_MARKET, LOGO_B64: LOGO_B64, COUNTRIES: COUNTRIES
+  releaseInfo: releaseInfo_, stationCore: stationCore_, radiomonCheck: radiomonCheck_, parseCsv: Utilities.parseCsv, HOME_MARKET: HOME_MARKET, LOGO_B64: LOGO_B64, COUNTRIES: COUNTRIES
 };
 
 }
