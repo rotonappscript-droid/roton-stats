@@ -556,24 +556,24 @@ async function partnerSheet(s, week){
   fromI.onchange = () => { st.from = fromI.value; draw(); }; toI.onchange = () => { st.to = toI.value; draw(); };
   draw();
   const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.pdf'; a.click(); };
+  // A fresh PDF already rendered on GitHub downloads directly. Anything else is printed from the preview on the spot
+  // (the browser's "Save as PDF", A4, file name pre-filled), so a download never waits on a GitHub workflow.
+  const printPreview = file => {
+    const fr = $('iframe', sc), w = fr && fr.contentWindow, d = fr && fr.contentDocument; if (!w || !d) throw new Error('Preview not ready');
+    d.title = file;
+    return (d.fonts && d.fonts.ready ? d.fonts.ready : Promise.resolve()).then(() => { w.focus(); w.print(); });
+  };
   dl.onclick = async () => {
     const file = fileOf(), path = `reports/${weekId(week)}/${file}.pdf`;
-    dl.disabled = true; state.textContent = 'Fetching…';
+    dl.disabled = true; state.textContent = 'Preparing…';
     try {
-      // a PDF rendered before the current partner report design is rendered again instead of served
       const at = await S.store.lastCommitAt(path).catch(() => null);
-      let blob = at && at >= PARTNER_DESIGN_SINCE ? await S.store.readBlob(path) : null;
+      const blob = at && at >= PARTNER_DESIGN_SINCE ? await S.store.readBlob(path).catch(() => null) : null;
       if (blob){ save(blob, file); state.textContent = ''; dl.disabled = false; return; }
-      const asked = new Date(Date.now() - 10e3).toISOString();
-      await S.store.dispatch('render-partner.yml', { week: weekId(week), song: s.id, period: st.period, from: st.period === 'custom' ? st.from : '', to: st.period === 'custom' ? st.to : '' });
-      state.textContent = 'Rendering on GitHub, about a minute…'; let tries = 0;
-      sc._poll = setInterval(async () => {
-        if (++tries > 24){ clearInterval(sc._poll); state.textContent = 'Still rendering. Try Download again shortly.'; dl.disabled = false; return; }
-        const at2 = await S.store.lastCommitAt(path).catch(() => null);   // wait for the new render, not the old file
-        blob = at2 && at2 >= asked ? await S.store.readBlob(path).catch(() => null) : null;
-        if (blob){ clearInterval(sc._poll); save(blob, file); state.textContent = 'Downloaded'; dl.disabled = false; }
-      }, 8000);
-    } catch (e){ state.textContent = e.message; dl.disabled = false; }
+      await printPreview(file);
+      state.textContent = 'In the print window: Save as PDF';
+    } catch (e){ state.textContent = e.message; }
+    dl.disabled = false;
   };
 }
 
