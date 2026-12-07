@@ -390,7 +390,10 @@ function setupPanel(s){
     </tbody></table></div>` : '<div class="empty">No territories yet.</div>'}
     <div class="row" style="margin-top:10px"><select class="pill" id="addTerr" aria-label="Add territory"><option value="">+ Add territory</option>${S.E.COUNTRIES.filter(c => !T.some(t => t.name === c)).map(c => `<option>${esc(c)}</option>`).join('')}</select></div></section>
   ${dealTable(s, 'actions')}${dealTable(s, 'pluggers')}${dealTable(s, 'licensing')}${dealTable(s, 'djpromo')}
-  <section class="panel glass"><div class="ph"><h2>Track</h2></div><div class="row">
+  <section class="panel glass"><div class="ph"><h2>Track</h2><span class="s">a new name keeps every past week and still matches files that use the old one</span></div>
+    <div class="row" style="margin-bottom:10px"><label class="note" for="tname">Name</label><input id="tname" class="search" style="max-width:340px" value="${esc(s.name)}">
+    <label class="note" for="tartist">Artist</label><input id="tartist" class="search" style="max-width:300px" value="${esc(s.artist || '')}"></div>
+    <div class="row">
     <label class="note" for="ssid">Songstats ID</label><input id="ssid" class="search" style="max-width:160px" value="${esc(s.songstatsId || '')}" placeholder="e.g. 75j2lkun">
     <span style="flex:1"></span><button class="btn" id="btnArchive">${s.archived ? 'Bring back' : 'Archive'}</button><button class="btn primary" id="btnSave">Save changes</button></div>
 </section>`;
@@ -402,6 +405,15 @@ function bindSetup(s){
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { T.splice(+b.dataset.rm, 1); re(); });
   const add = $('#addTerr'); if (add) add.onchange = () => { if (add.value){ T.push({ name: add.value, wave: 1, sent: false }); re(); } };
   bindDeals(s, re);
+  const nm = $('#tname'); if (nm) nm.onchange = () => {
+    const v = nm.value.replace(/\s+/g, ' ').trim(), old = s.name;
+    if (!v){ nm.value = old; toast('The name cannot be empty'); return; }
+    if (v === old) return;
+    if (S.D.songs.some(x => x !== s && S.E.norm(x.name) === S.E.norm(v))){ nm.value = old; toast('Another track already has that name'); return; }
+    s.aliases = (s.aliases || []).filter(a => S.E.norm(a) !== S.E.norm(v));          // the old name stays as an alias, so files and
+    if (!s.aliases.some(a => S.E.norm(a) === S.E.norm(old))) s.aliases.push(old);    // reports that still use it keep matching
+    s.name = v; re(); toast(`Renamed to ${v}`); };
+  const ar2 = $('#tartist'); if (ar2) ar2.onchange = () => { const v = ar2.value.replace(/\s+/g, ' ').trim(); if (v === (s.artist || '')) return; s.artist = v; re(); };
   const ss = $('#ssid'); if (ss) ss.onchange = () => { s.songstatsId = ss.value.trim(); touch(s.id); };
   const ar = $('#btnArchive'); if (ar) ar.onclick = async () => { s.archived = !s.archived; await saveSongs(`${s.archived ? 'Archive' : 'Restore'} ${s.name}`, s.id); re(); };
   const sv = $('#btnSave'); if (sv) sv.onclick = async () => { clearTimeout(_saveT); await saveSongs(`Update ${s.name} setup`, s.id); sv.textContent = 'Saved'; };

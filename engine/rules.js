@@ -147,10 +147,14 @@ function streamStats_(text){
 /* ---------- radiomonitor airplay for a track ---------- */
 // the row for a track: same title, or one title contains the other (blank title rows never match)
 function rmRowIdx_(rows, trackDisplay){
-  var want = norm_(trackDisplay); if (!want) return -1;
-  for (var i=1;i<rows.length;i++){
-    var t = norm_(rows[i][1]); if (!t) continue;
-    if (t === want || t.indexOf(want)>=0 || want.indexOf(t)>=0) return i;
+  var song = songFor_(trackDisplay), wants = [trackDisplay].concat(song && norm_(song.name) === norm_(trackDisplay) ? (song.aliases || []) : [])
+    .map(norm_).filter(function(w){ return w; });                       // current name first, then earlier names
+  for (var w=0; w<wants.length; w++){
+    var want = wants[w];
+    for (var i=1;i<rows.length;i++){
+      var t = norm_(rows[i][1]); if (!t) continue;
+      if (t === want || t.indexOf(want)>=0 || want.indexOf(t)>=0) return i;
+    }
   }
   return -1;
 }
