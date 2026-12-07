@@ -200,7 +200,7 @@ function viewTrack(id){
   $('#selCmp').onchange = e => { S.view.cmp[id] = e.target.value || null; viewTrack(id); };
   $('#btnPartner').onclick = () => partnerSheet(s, week);
   document.querySelectorAll('.subtab').forEach(b => b.onclick = () => { S.view.tab[id] = b.dataset.tab; viewTrack(id); });
-  const q = $('#stq'); if (q) q.oninput = () => { const v = q.value.toLowerCase(); document.querySelectorAll('#sttable tbody tr').forEach(tr => tr.hidden = !tr.textContent.toLowerCase().includes(v)); };
+  if (tab === 'radio') bindStations(A, Ap, id);
 }
 
 function kpi(l, v, d, sub){ return `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d || ''}${sub ? `<span>${sub}</span>` : ''}</div></div>`; }
@@ -273,10 +273,67 @@ function tRadio(s, A, Ap, sn, week){
     <div class="panel glass c12"><div class="ph"><h2>Airplay charts</h2><span class="s">Radiomonitor · this week and best positions</span></div>
       ${now.length ? `<div class="row" style="margin-bottom:12px">${now.map(([m, p]) => `<span class="chip"><b>#${p}</b> ${esc(m)}</span>`).join('')}</div>` : ''}
       ${air.length ? `<div class="tw"><table><thead><tr><th>Market</th><th class="r">Now</th><th class="r">Peak</th><th class="r">Weeks</th><th class="r">Chart</th></tr></thead><tbody>${air.map(a => `<tr><td>${esc(S.E.rmName(a.market))}</td><td class="r num">${esc(a.current)}</td><td class="r num"><b>#${esc(a.peak)}</b></td><td class="r num muted">${esc(a.weeks)}</td><td class="r num muted">Top ${esc(a.tier)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No airplay chart positions recorded.</div>'}</div>
-    <div class="panel glass c12"><div class="ph"><h2>All stations</h2><input class="search" id="stq" placeholder="Filter stations or markets" aria-label="Filter stations"></div>
-      <div class="tw"><table id="sttable"><thead><tr><th>Station</th><th>Where</th><th>Source</th><th class="r">First play</th><th class="r">Plays</th></tr></thead><tbody>
-      ${A.stations.map(x => `<tr><td>${x.tier === 1 || x.tier === 2 ? '<span class="star">★</span> ' : ''}${esc(x.station)}${x.isNew ? ' <span class="tag hot">new</span>' : ''}</td><td class="muted">${esc(x.location || x.country)}</td><td>${x.source === 'home' ? '<span class="faint">home</span>' : SRC[x.source] ? `<i class="sw" style="background:${SRC[x.source][1]}"></i>${SRC[x.source][0]}` : '—'}</td><td class="r num muted">${esc(x.first || '')}</td><td class="r num">${fmt(x.plays)}</td></tr>`).join('')}
-      </tbody></table></div><p class="note">★ priority station in its market</p></div></section>`;
+    <div class="panel glass c12" id="stpanel"><div class="ph"><h2>All stations</h2><span class="s" id="stcount"></span></div>${stationFilters(A, Ap)}
+      <div class="tw"><table id="sttable" class="sortable-own"><thead><tr>${ST_COLS.filter(c => c[0] !== 'gain' || Ap).map(([k, l, r]) => `<th${r ? ' class="r"' : ''} data-sk="${k}" aria-sort="none">${l}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
+      <p class="note">★ priority station in its market · click a column to sort, again to reverse</p></div></section>`;
+}
+
+/* ---- All stations: exact filters + sort on every column ---- */
+const ST_COLS = [['station', 'Station'], ['country', 'Market'], ['source', 'Source'], ['mailed', 'Mailed'], ['first', 'First play', 1], ['plays', 'Plays', 1], ['gain', 'Change', 1]];
+const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+function dayMonth(t){ const m = String(t || '').match(/(\d{1,2})\s+([A-Za-z]{3})/); if (!m || MON[m[2].toLowerCase()] == null) return null;   // "08 Jun", no year: never later than today
+  const now = new Date(), d = new Date(now.getFullYear(), MON[m[2].toLowerCase()], +m[1]); if (d - now > 7 * 864e5) d.setFullYear(d.getFullYear() - 1); return +d; }
+function stationRows(A, Ap){
+  const prev = new Map(((Ap && !(Ap.F && Ap.F.legacy)) ? Ap.stations : []).map(x => [S.E.norm(x.station) + '|' + S.E.norm(x.country), x.plays || 0]));
+  return A.stations.map(x => ({ ...x, prio: x.tier === 1 || x.tier === 2, home: x.source === 'home', mailed: !!x.contacted, firstT: dayMonth(x.first),
+    gain: Ap ? (x.plays || 0) - (prev.get(S.E.norm(x.station) + '|' + S.E.norm(x.country)) || 0) : null }));
+}
+function stView(){ return S.view.st = S.view.st || { q: '', market: '', source: '', mailed: '', prio: false, isNew: false, abroad: false, sort: 'plays', dir: -1 }; }
+function stationFilters(A, Ap){
+  const v = stView(), rows = stationRows(A, Ap), cnt = {};
+  rows.forEach(x => cnt[x.country] = (cnt[x.country] || 0) + 1);
+  const mk = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b));
+  if (v.market && !cnt[v.market]) v.market = '';
+  const srcs = [['', 'All sources'], ['us', 'Us'], ['shared', 'Us + partner'], ['partner', 'Licensing partner'], ['organic', 'Organic'], ['home', 'Home market']];
+  const chip = (k, l) => `<button class="toggle ${v[k] ? 'on' : ''}" data-stf="${k}">${l}</button>`;
+  return `<div class="row stbar"><input class="search" id="stq" placeholder="Station or market" aria-label="Search stations" value="${esc(v.q)}">
+    <select class="pill" id="stMarket" aria-label="Market"><option value="">All markets (${mk.length})</option>${mk.map(m => `<option value="${esc(m)}" ${m === v.market ? 'selected' : ''}>${esc(m)} · ${cnt[m]}</option>`).join('')}</select>
+    <select class="pill" id="stSource" aria-label="Source">${srcs.map(([k, l]) => `<option value="${k}" ${k === v.source ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select class="pill" id="stMailed" aria-label="Mailed by us">${[['', 'Mailed or not'], ['yes', 'Mailed by us'], ['no', 'Not mailed']].map(([k, l]) => `<option value="${k}" ${k === v.mailed ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    ${chip('prio', '★ Priority')}${chip('isNew', 'New this week')}${chip('abroad', 'Abroad only')}
+    <button class="btn sm" id="stReset">Reset</button></div>`;
+}
+function renderStations(A, Ap){
+  const v = stView(), q = S.E.norm(v.q), tb = $('#sttable tbody'); if (!tb) return;
+  let rows = stationRows(A, Ap).filter(x => (!q || S.E.norm(x.station + ' ' + x.country + ' ' + (x.location || '')).includes(q))
+    && (!v.market || x.country === v.market) && (!v.source || x.source === v.source) && (!v.mailed || (v.mailed === 'yes') === x.mailed)
+    && (!v.prio || x.prio) && (!v.isNew || x.isNew) && (!v.abroad || !x.home));
+  const key = { station: x => S.E.norm(x.station), country: x => S.E.norm(x.country) + ' ' + S.E.norm(x.location || ''), source: x => x.source || '', mailed: x => x.mailed ? 1 : 0,
+    first: x => x.firstT, plays: x => x.plays || 0, gain: x => x.gain }[v.sort] || (x => x.plays || 0);
+  rows.sort((a, b) => { const ka = key(a), kb = key(b); if (ka == null && kb == null) return 0; if (ka == null) return 1; if (kb == null) return -1;   // blanks always last
+    return (ka < kb ? -1 : ka > kb ? 1 : 0) * v.dir || (b.plays || 0) - (a.plays || 0); });
+  const src = x => x.source === 'home' ? '<span class="faint">home</span>' : SRC[x.source] ? `<i class="sw" style="background:${SRC[x.source][1]}"></i>${SRC[x.source][0]}` : '—';
+  tb.innerHTML = rows.map(x => `<tr><td>${x.prio ? '<span class="star">★</span> ' : ''}${esc(x.station)}${x.isNew ? ' <span class="tag hot">new</span>' : ''}</td>
+    <td>${esc(x.country)}${(l => l ? `<div class="faint" style="font-size:11px">${esc(l)}</div>` : '')(String(x.location || '').replace(' · ' + x.country, '').replace(x.country, '').trim())}</td><td>${src(x)}</td><td class="muted">${x.mailed ? 'yes' : '—'}</td>
+    <td class="r num muted">${esc(x.first || '')}</td><td class="r num">${fmt(x.plays)}</td>${Ap ? `<td class="r num">${x.gain ? `<span class="delta ${x.gain > 0 ? 'up' : 'dn'}">${x.gain > 0 ? '+' : '−'}${fmt(Math.abs(x.gain))}</span>` : '<span class="faint">—</span>'}</td>` : ''}</tr>`).join('')
+    || `<tr><td colspan="${Ap ? 7 : 6}" class="empty">No station matches these filters.</td></tr>`;
+  const all = A.stations.length, plays = rows.reduce((t, x) => t + (x.plays || 0), 0);
+  $('#stcount').textContent = `${rows.length === all ? all + ' stations' : `${rows.length} of ${all} stations`} · ${fmt(plays)} plays`;
+  document.querySelectorAll('#sttable th[data-sk]').forEach(th => th.setAttribute('aria-sort', th.dataset.sk === v.sort ? (v.dir > 0 ? 'ascending' : 'descending') : 'none'));
+}
+function bindStations(A, Ap, id){
+  if (!$('#sttable')) return;
+  const v = stView(), go = () => renderStations(A, Ap);
+  $('#stq').oninput = e => { v.q = e.target.value; go(); };
+  $('#stMarket').onchange = e => { v.market = e.target.value; if (v.market && v.abroad){ v.abroad = false; $('[data-stf="abroad"]').classList.remove('on'); } go(); };   // a market wins over Abroad only
+  $('#stSource').onchange = e => { v.source = e.target.value; go(); };
+  $('#stMailed').onchange = e => { v.mailed = e.target.value; go(); };
+  document.querySelectorAll('[data-stf]').forEach(b => b.onclick = () => { const k = b.dataset.stf; v[k] = !v[k]; b.classList.toggle('on', v[k]);
+    if (k === 'abroad' && v.abroad && v.market && S.E.ctryKey(v.market) === S.E.ctryKey(S.E.HOME_MARKET)){ v.market = ''; $('#stMarket').value = ''; } go(); });
+  $('#stReset').onclick = () => { S.view.st = null; viewTrack(id); };
+  document.querySelectorAll('#sttable th[data-sk]').forEach(th => th.onclick = () => { const k = th.dataset.sk;
+    if (v.sort === k) v.dir = -v.dir; else { v.sort = k; v.dir = ['station', 'country', 'source'].includes(k) ? 1 : -1; } go(); });
+  go();
 }
 
 const SRC = { us: ['Us', 'var(--up)'], shared: ['Us + partner', 'var(--accent)'], partner: ['Licensing partner', 'var(--info)'], organic: ['Organic', 'var(--faint)'] };
@@ -657,6 +714,25 @@ function viewSettings(){
     try { const st = new GitHubStore(conn); await st.check(); saveConnection(conn); location.hash = 'tracks'; location.reload(); } catch (err){ toast(err.message, 6000); } };
   const out = $('#cOut'); if (out) out.onclick = () => { saveConnection(null); location.reload(); };
 }
+
+/* ---- every other table: click a column header to sort, again to reverse ---- */
+function cellKey(td){
+  const t = td.textContent.replace(/[★,\s]+/g, ' ').trim(), dm = dayMonth(t);
+  if (dm != null && /^\d{1,2} [A-Za-z]{3}$/.test(t)) return dm;
+  const n = t.replace(/^[#+]|%$/g, '').replace('−', '-').match(/^-?\d+(\.\d+)?([KM])?$/i);
+  if (n) return parseFloat(n[0]) * ({ k: 1e3, m: 1e6 }[String(n[2] || '').toLowerCase()] || 1);
+  return t === '—' || t === '' ? null : t.toLowerCase();
+}
+document.addEventListener('click', e => {
+  const th = e.target.closest('th'); if (!th) return;
+  const table = th.closest('table'); if (!table || table.classList.contains('deals') || table.classList.contains('sortable-own') || !table.tBodies[0]) return;
+  const tb = table.tBodies[0], rows = [...tb.rows]; if (rows.length < 2 || rows.some(r => r.cells.length !== th.parentNode.cells.length)) return;
+  const i = [...th.parentNode.cells].indexOf(th), dir = th.getAttribute('aria-sort') === 'descending' ? 1 : -1;
+  [...th.parentNode.cells].forEach(c => c.setAttribute('aria-sort', 'none')); th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending');
+  rows.map((r, j) => [r, cellKey(r.cells[i]), j]).sort((a, b) => { if (a[1] == null || b[1] == null) return (a[1] == null) - (b[1] == null) || a[2] - b[2];
+    if (typeof a[1] !== typeof b[1]) return typeof a[1] === 'number' ? -1 : 1; return (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) * dir || a[2] - b[2]; })
+    .forEach(([r]) => tb.appendChild(r));
+});
 
 /* ---------------- boot ---------------- */
 async function boot(){
