@@ -348,7 +348,7 @@ function dealTable(s, kind){
     ${rows.length ? `<div class="tw"><table class="deals"><thead><tr>${D.cols.map(c => `<th>${c[1]}</th>`).join('')}<th>Status</th>${kind === 'actions' ? '' : '<th>Since</th>'}<th></th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr>${D.cols.map(([k, , dl, type]) => `<td${k === 'action' ? ' class="wide"' : ''}><input class="cell-in" ${type ? `type="${type}"` : ''} data-deal="${kind}:${i}:${k}" value="${esc(val(r, k))}" ${dl ? `list="dl-${dl}"` : ''} aria-label="${k}"></td>`).join('')}
       <td><select class="pill sm" data-deal="${kind}:${i}:status" aria-label="Status">${D.status.map(o => `<option ${o === (r.status || 'shown') ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
-      ${kind === 'actions' ? '' : `<td class="muted mono" style="font-size:11px;white-space:nowrap">${esc(wk(r[D.stamp] || ''))}</td>`}
+      ${kind === 'actions' ? '' : `<td><input class="cell-in since" type="week" data-stamp="${kind}:${i}" value="${esc(/^\d{4}-W\d{2}$/.test(weekId(r[D.stamp] || '')) ? weekId(r[D.stamp]) : '')}" aria-label="Since" title="Since which week"></td>`}
       <td><button class="toggle" data-deal-rm="${kind}:${i}" aria-label="Remove">×</button></td></tr>`).join('')}
     </tbody></table></div>` : ''}
     <div class="row" style="margin-top:10px"><button class="btn sm" data-deal-add="${kind}">+ ${D.add}</button>${D.hint ? `<span class="note">${D.hint}</span>` : ''}</div></section>`;
@@ -364,6 +364,9 @@ function autosave(s){ clearTimeout(_saveT); touch(s.id); const b = $('#btnSave')
 function bindDeals(s, re){
   document.querySelectorAll('[data-deal]').forEach(x => x.onchange = () => { const [kind, i, k] = x.dataset.deal.split(':');
     const r = s[kind][+i]; r[k] = k === 'countries' ? x.value.split(',').map(v => v.trim()).filter(Boolean) : x.value.trim(); autosave(s); });
+  // "Since" starts at the week the row was added and can be moved to any week
+  document.querySelectorAll('[data-stamp]').forEach(x => x.onchange = () => { const [kind, i] = x.dataset.stamp.split(':'), m = x.value.match(/^(\d{4})-W(\d{2})$/);
+    s[kind][+i][DEALS[kind].stamp] = m ? `Week ${+m[2]} ${m[1]}` : ''; autosave(s); });
   document.querySelectorAll('[data-deal-rm]').forEach(b => b.onclick = () => { const [kind, i] = b.dataset.dealRm.split(':'); s[kind].splice(+i, 1); re(); });
   document.querySelectorAll('[data-deal-add]').forEach(b => b.onclick = () => { const kind = b.dataset.dealAdd, D = DEALS[kind], r = { status: 'shown' };
     D.cols.forEach(([k]) => r[k] = k === 'countries' ? [] : k === 'date' ? new Date().toISOString().slice(0, 10) : ''); r[D.stamp] = S.E.weekLabelFor(new Date()); if (kind === 'actions') r.status = 'done'; (s[kind] = s[kind] || []).push(r); re();
