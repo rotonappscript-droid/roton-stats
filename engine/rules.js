@@ -1225,35 +1225,62 @@ function buildWeeklyContacts_(week){
   return { week: week, done: done.length, dropped: dropped.length, open: DB.tasks.filter(function(t){ return t.status === 'open'; }).length };
 }
 
-/* ---- where the radio abroad comes from, without guessing ----
-   A market can be both mailed by us and worked by a licensing partner (e.g. Russia sent + licensed). Plays from a station we
-   mailed in such a market cannot be credited to either side, so they sit in their own "shared" bucket instead of being forced
-   into "contacted" or "licensing". Buckets:
-     us       station on our list, in a territory we sent, no active licensing deal there
-     shared   station on our list, in a territory we sent, and a licensing partner is active in that market
-     partner  station not mailed by us, in a market with an active licensing partner
-     organic  everything else abroad                                                                                    */
+/* Where the radio abroad comes from. Every station abroad with plays falls in exactly one bucket:
+     us        mailed by us: on our list, in a territory we sent
+     usplug    mailed by us, and a radio plugger works that market and the station's first play came on/after the plugger started
+     plug      not mailed by us; a radio plugger works that market and the first play came on/after the plugger started
+     shared    mailed by us in a market where a licensing partner is active (status "started"): cannot be split
+     partner   not mailed by us, in a market with an active licensing partner
+     organic   everything else abroad
+   A plugger counts when its status is "active" or "ended" (ended keeps the credit for what came in while it worked),
+   from the Monday of its "Since" week. Territory names accept lists ("Germany, Austria"), "Russia + CIS", "WW" and
+   regions such as Nordics, DACH, Benelux, Baltics. A station without a first-play date is never credited to a plugger. */
+var REGIONS_ = { nordics: ['Sweden','Norway','Denmark','Finland','Iceland'], scandinavia: ['Sweden','Norway','Denmark'], dach: ['Germany','Austria','Switzerland'],
+  benelux: ['Belgium','Netherlands','Luxembourg'], baltics: ['Estonia','Latvia','Lithuania'], cis: CIS_, uk: ['United Kingdom'], usa: ['United States'], us: ['United States'],
+  'ex-yu': ['Serbia','Croatia','Bosnia and Herzegovina','Slovenia','Montenegro','North Macedonia'], balkans: ['Serbia','Croatia','Bosnia and Herzegovina','Slovenia','Montenegro','North Macedonia','Bulgaria','Albania','Greece'],
+  latam: ['Mexico','Argentina','Brazil','Chile','Colombia','Peru','Ecuador','Venezuela','Uruguay','Bolivia','Paraguay','Costa Rica','Panama','Guatemala','Dominican Republic'] };
+function territoryKeys_(txt, each){
+  String(txt || '').split(/\s*(?:\+|,|\/|&|;|\band\b)\s*/i).forEach(function(p){ p = p.trim(); if (!p) return;
+    if (/^(ww|worldwide|world)$/i.test(p)){ each('*', 'Worldwide'); return; }
+    (REGIONS_[p.toLowerCase()] || [p]).forEach(function(c){ each(ctryKey_(c), c); }); });
+}
 function licAllSet_(ctx){
   var set = {};
   ((ctx && ctx.licensing) || []).forEach(function(l){ if (String(l.status || '') !== 'started') return;
-    String(l.country || '').split(/\s*(?:\+|,|\/|&|\band\b)\s*/i).forEach(function(p){ p = p.trim(); if (!p) return;
-      if (/^(ww|worldwide|world)$/i.test(p)){ set['*'] = { name: 'Worldwide', company: l.company || '' }; return; }
-      (/^cis$/i.test(p) ? CIS_ : [p]).forEach(function(c){ set[ctryKey_(c)] = { name: c, company: l.company || '' }; }); }); });
+    territoryKeys_(l.country, function(k, name){ set[k] = { name: name, company: l.company || '' }; }); });
   return set;
 }
 function licFor_(set, k){ return set[k] || (set['*'] && k !== ctryKey_(HOME_MARKET) ? { name: set['*'].name, company: set['*'].company } : null); }
-function attribution_(F, ctx, SV){
-  var home = ctryKey_(HOME_MARKET), lic = licAllSet_(ctx), sent = {};
-  ((ctx && ctx.territories) || []).forEach(function(t){ if (t.sent) sent[ctryKey_(t.name)] = 1; });
-  var A = { us: 0, shared: 0, partner: 0, organic: 0, total: 0, sharedMarkets: {}, partnerMarkets: {} };
+// market -> earliest start of an active/ended plugger working it
+function plugSet_(ctx){
+  var set = {};
+  ((ctx && ctx.pluggers) || []).forEach(function(p){ var st = String(p.status || ''); if (st !== 'active' && st !== 'ended') return;
+    var wb = weekBounds_(p.since || p.week || ''); if (!wb) return;
+    territoryKeys_(p.region || p.country, function(k, name){ if (!set[k] || wb.start < set[k].start) set[k] = { name: name, start: wb.start, who: p.name || '' }; }); });
+  return set;
+}
+function plugFor_(set, k){ return set[k] || (set['*'] && k !== ctryKey_(HOME_MARKET) ? set['*'] : null); }
+// "08 Jun" (no year) -> the latest such date not after the end of the report week
+function firstPlayDate_(first, week){
+  var m = String(first || '').match(/(\d{1,2})\s+([A-Za-z]{3})/), wb = weekBounds_(week); if (!m || !wb) return null;
+  var mi = MON_.map(function(x){ return x.toLowerCase(); }).indexOf(m[2].toLowerCase()); if (mi < 0) return null;
+  var d = new Date(Date.UTC(wb.end.getUTCFullYear(), mi, +m[1])); if (d > wb.end) d.setUTCFullYear(d.getUTCFullYear() - 1); return d;
+}
+function mailedSet_(ctx){ var sent = {}; ((ctx && ctx.territories) || []).forEach(function(t){ if (t.sent) sent[ctryKey_(t.name)] = 1; }); return sent; }
+function attribution_(F, ctx, SV, week){
+  var home = ctryKey_(HOME_MARKET), lic = licAllSet_(ctx), plug = plugSet_(ctx), sent = mailedSet_(ctx);
+  var A = { us: 0, usplug: 0, plug: 0, shared: 0, partner: 0, organic: 0, total: 0, usplugMarkets: {}, plugMarkets: {}, sharedMarkets: {}, partnerMarkets: {} };
   (F.stations_c || []).forEach(function(s){
     var k = ctryKey_(s.country); if (!s.plays || !k || k === home) return;
     var mailed = !!(s._contact && SV && SV.contactsOk && sent[s._contact.ck]);
-    var L = licFor_(lic, k), src = mailed ? (L ? 'shared' : 'us') : (L ? 'partner' : 'organic');
-    s._source = src; A[src] += s.plays; A.total += s.plays;
-    if (src === 'shared') A.sharedMarkets[s.country] = (A.sharedMarkets[s.country] || 0) + s.plays;
-    if (src === 'partner') A.partnerMarkets[s.country] = (A.partnerMarkets[s.country] || 0) + s.plays;
+    var P = plugFor_(plug, k), fp = P ? firstPlayDate_(s.first, week) : null, byPlug = !!(P && fp && fp >= P.start);
+    var L = licFor_(lic, k);
+    var src = mailed ? (byPlug ? 'usplug' : L ? 'shared' : 'us') : (byPlug ? 'plug' : L ? 'partner' : 'organic');
+    s._source = src; s._mailed = mailed; A[src] += s.plays; A.total += s.plays;
+    var mk = A[src + 'Markets']; if (mk) mk[s.country] = (mk[s.country] || 0) + s.plays;
   });
+  A.pluggers = ((ctx && ctx.pluggers) || []).filter(function(p){ return /^(active|ended)$/.test(String(p.status || '')) && weekBounds_(p.since || p.week || ''); })
+    .map(function(p){ return { name: p.region || p.country || '', who: p.name || '', since: dShort_(weekBounds_(p.since || p.week).start), status: p.status }; });
   A.licensed = Object.keys(lic).map(function(k){ return { name: lic[k].name, company: lic[k].company, sent: !!sent[k] }; });
   A.overlap = A.licensed.filter(function(l){ return l.sent; }).map(function(l){ return l.name; });
   if (lic['*']) A.overlap = Object.keys(sent).filter(function(k){ return k !== home; }).map(function(k){ var t = ((ctx && ctx.territories) || []).filter(function(x){ return ctryKey_(x.name) === k; })[0]; return t ? t.name : k; });
@@ -1304,12 +1331,12 @@ function analyze(display, week, cmpWeek){
   var read = buildRead_(F, prevF, ctx);
   var SV = null; try { SV = buildServicing_(F, ctx); } catch (e) { SV = null; }
   var I = buildInsights_(F, ctx, SV);
-  var AT = attribution_(F, ctx, SV), licK = licAllSet_(ctx);
+  var AT = attribution_(F, ctx, SV, week), licK = licAllSet_(ctx);
   var svOut = SV ? { mode: SV.mode, contactsOk: SV.contactsOk, read: SV.read, contacted: SV.contacted || 0, playing: SV.playing || 0, plays: SV.plays || 0,
     newPlaying: SV.newPlaying || 0, rows: SV.allRows || [], noContacts: SV.noContacts || [], planned: SV.planned || [], cats: SV.cats || null, organic: SV.organic || 0,
     intlPlays: SV.intlPlays || 0, intlStations: SV.intlStations || 0, onList: SV.onList || [], sentCount: SV.sentCount || 0 } : null;
   if (svOut) svOut.rows = svOut.rows.map(function(r){ var l = licFor_(licK, ctryKey_(r.name)); r.licensed = l ? l.company || 'licensing partner' : ''; return r; });
-  var stations = (F.stations_c || []).map(function(s){ var o = strip_(s); o.contacted = !!s._contact; o.source = s._source || (ctryKey_(s.country) === ctryKey_(HOME_MARKET) ? 'home' : 'organic'); return o; });
+  var stations = (F.stations_c || []).map(function(s){ var o = strip_(s); o.contacted = !!s._contact; o.mailed = !!s._mailed; o.source = s._source || (ctryKey_(s.country) === ctryKey_(HOME_MARKET) ? 'home' : 'organic'); return o; });
   return { F: strip_(F), prev: prevF ? strip_(prevF) : null, cmpWeek: cmp ? cmp.week : null, read: read, servicing: svOut, attribution: AT,
     insights: { split: I.split, send: I.send.filter(function(m){ return m.name; }), push: I.push.map(strip_), find: I.find.map(strip_), outside: I.outside, follow: I.follow, streaming: I.streaming, intlPlays: I.intlPlays,
       markets: I.markets.filter(function(m){ return m.name; }).map(function(m){ return { name: m.name, plays: m.plays, stations: m.stations, rank: m.rank }; }) },

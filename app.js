@@ -285,7 +285,7 @@ function dayMonth(t){ const m = String(t || '').match(/(\d{1,2})\s+([A-Za-z]{3})
   const now = new Date(), d = new Date(now.getFullYear(), MON[m[2].toLowerCase()], +m[1]); if (d - now > 7 * 864e5) d.setFullYear(d.getFullYear() - 1); return +d; }
 function stationRows(A, Ap){
   const prev = new Map(((Ap && !(Ap.F && Ap.F.legacy)) ? Ap.stations : []).map(x => [S.E.norm(x.station) + '|' + S.E.norm(x.country), x.plays || 0]));
-  return A.stations.map(x => ({ ...x, prio: x.tier === 1 || x.tier === 2, home: x.source === 'home', mailed: !!x.contacted, firstT: dayMonth(x.first),
+  return A.stations.map(x => ({ ...x, prio: x.tier === 1 || x.tier === 2, home: x.source === 'home', mailed: x.mailed ? 'yes' : x.contacted ? 'list' : 'no', firstT: dayMonth(x.first),
     gain: Ap ? (x.plays || 0) - (prev.get(S.E.norm(x.station) + '|' + S.E.norm(x.country)) || 0) : null }));
 }
 function stView(){ return S.view.st = S.view.st || { q: '', market: '', source: '', mailed: '', prio: false, isNew: false, abroad: false, sort: 'plays', dir: -1 }; }
@@ -294,27 +294,27 @@ function stationFilters(A, Ap){
   rows.forEach(x => cnt[x.country] = (cnt[x.country] || 0) + 1);
   const mk = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a.localeCompare(b));
   if (v.market && !cnt[v.market]) v.market = '';
-  const srcs = [['', 'All sources'], ['us', 'Us'], ['shared', 'Us + partner'], ['partner', 'Licensing partner'], ['organic', 'Organic'], ['home', 'Home market']];
+  const srcs = [['', 'All sources']].concat(Object.entries(SRC).map(([k, [l]]) => [k, l]), [['home', 'Home market']]);
   const chip = (k, l) => `<button class="toggle ${v[k] ? 'on' : ''}" data-stf="${k}">${l}</button>`;
   return `<div class="row stbar"><input class="search" id="stq" placeholder="Station or market" aria-label="Search stations" value="${esc(v.q)}">
     <select class="pill" id="stMarket" aria-label="Market"><option value="">All markets (${mk.length})</option>${mk.map(m => `<option value="${esc(m)}" ${m === v.market ? 'selected' : ''}>${esc(m)} · ${cnt[m]}</option>`).join('')}</select>
     <select class="pill" id="stSource" aria-label="Source">${srcs.map(([k, l]) => `<option value="${k}" ${k === v.source ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <select class="pill" id="stMailed" aria-label="Mailed by us">${[['', 'Mailed or not'], ['yes', 'Mailed by us'], ['no', 'Not mailed']].map(([k, l]) => `<option value="${k}" ${k === v.mailed ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select class="pill" id="stMailed" aria-label="Mailed by us">${[['', 'Mailed or not'], ['yes', 'Mailed for this track'], ['list', 'On our list, territory not sent'], ['no', 'Not on our list']].map(([k, l]) => `<option value="${k}" ${k === v.mailed ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${chip('prio', '★ Priority')}${chip('isNew', 'New this week')}${chip('abroad', 'Abroad only')}
     <button class="btn sm" id="stReset">Reset</button></div>`;
 }
 function renderStations(A, Ap){
   const v = stView(), q = S.E.norm(v.q), tb = $('#sttable tbody'); if (!tb) return;
   let rows = stationRows(A, Ap).filter(x => (!q || S.E.norm(x.station + ' ' + x.country + ' ' + (x.location || '')).includes(q))
-    && (!v.market || x.country === v.market) && (!v.source || x.source === v.source) && (!v.mailed || (v.mailed === 'yes') === x.mailed)
+    && (!v.market || x.country === v.market) && (!v.source || x.source === v.source) && (!v.mailed || v.mailed === x.mailed)
     && (!v.prio || x.prio) && (!v.isNew || x.isNew) && (!v.abroad || !x.home));
-  const key = { station: x => S.E.norm(x.station), country: x => S.E.norm(x.country) + ' ' + S.E.norm(x.location || ''), source: x => x.source || '', mailed: x => x.mailed ? 1 : 0,
+  const key = { station: x => S.E.norm(x.station), country: x => S.E.norm(x.country) + ' ' + S.E.norm(x.location || ''), source: x => x.source || '', mailed: x => ({ yes: 2, list: 1, no: 0 })[x.mailed],
     first: x => x.firstT, plays: x => x.plays || 0, gain: x => x.gain }[v.sort] || (x => x.plays || 0);
   rows.sort((a, b) => { const ka = key(a), kb = key(b); if (ka == null && kb == null) return 0; if (ka == null) return 1; if (kb == null) return -1;   // blanks always last
     return (ka < kb ? -1 : ka > kb ? 1 : 0) * v.dir || (b.plays || 0) - (a.plays || 0); });
   const src = x => x.source === 'home' ? '<span class="faint">home</span>' : SRC[x.source] ? `<i class="sw" style="background:${SRC[x.source][1]}"></i>${SRC[x.source][0]}` : '—';
   tb.innerHTML = rows.map(x => `<tr><td>${x.prio ? '<span class="star">★</span> ' : ''}${esc(x.station)}${x.isNew ? ' <span class="tag hot">new</span>' : ''}</td>
-    <td>${esc(x.country)}${(l => l ? `<div class="faint" style="font-size:11px">${esc(l)}</div>` : '')(String(x.location || '').replace(' · ' + x.country, '').replace(x.country, '').trim())}</td><td>${src(x)}</td><td class="muted">${x.mailed ? 'yes' : '—'}</td>
+    <td>${esc(x.country)}${(l => l ? `<div class="faint" style="font-size:11px">${esc(l)}</div>` : '')(String(x.location || '').replace(' · ' + x.country, '').replace(x.country, '').trim())}</td><td>${src(x)}</td><td class="muted">${{ yes: 'yes', list: '<span class="faint" title="On our contact list, but this territory is not marked Sent in Setup">on list</span>', no: '—' }[x.mailed]}</td>
     <td class="r num muted">${esc(x.first || '')}</td><td class="r num">${fmt(x.plays)}</td>${Ap ? `<td class="r num">${x.gain ? `<span class="delta ${x.gain > 0 ? 'up' : 'dn'}">${x.gain > 0 ? '+' : '−'}${fmt(Math.abs(x.gain))}</span>` : '<span class="faint">—</span>'}</td>` : ''}</tr>`).join('')
     || `<tr><td colspan="${Ap ? 7 : 6}" class="empty">No station matches these filters.</td></tr>`;
   const all = A.stations.length, plays = rows.reduce((t, x) => t + (x.plays || 0), 0);
@@ -336,7 +336,11 @@ function bindStations(A, Ap, id){
   go();
 }
 
-const SRC = { us: ['Us', 'var(--up)'], shared: ['Us + partner', 'var(--accent)'], partner: ['Licensing partner', 'var(--info)'], organic: ['Organic', 'var(--faint)'] };
+const SRC = { us: ['Us', 'var(--up)'], usplug: ['Us + radio plugger', 'var(--accent)'], plug: ['Radio plugger', 'var(--pink)'],
+  shared: ['Us + licensing', 'var(--green-brand)'], partner: ['Licensing partner', 'var(--info)'], organic: ['Organic', 'var(--faint)'] };
+const SRC_RULE = { us: 'Mailed by us (on our list, territory sent)', usplug: 'Mailed by us · plugger works the market · first play after the plugger started',
+  plug: 'Not mailed · plugger works the market · first play after the plugger started', shared: 'Mailed by us · licensing partner active · cannot be split',
+  partner: 'Not mailed · licensing partner active in market', organic: 'Not mailed · no plugger or licensing behind it' };
 function tServicing(s, A){
   const SV = A.servicing, AT = A.attribution;
   if (!SV || !SV.contactsOk) return `<section class="panel glass"><div class="ph"><h2>Servicing</h2></div><div class="empty">No contact list loaded.</div></section>`;
@@ -348,12 +352,15 @@ function tServicing(s, A){
     ${kpi('Response rate', r == null ? '—' : r.toFixed(0) + '%', '', 'mailed → on air')}</section>`;
   const tot = AT.total || 0, pc = v => tot ? (v / tot * 100) : 0;
   const mk = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([m, p]) => `${esc(m)} ${human(p)}`).join(', ');
-  const rowsA = [['us', ''], ['shared', mk(AT.sharedMarkets)], ['partner', mk(AT.partnerMarkets)], ['organic', '']];
+  const hasPlug = (AT.pluggers || []).length || AT.usplug || AT.plug, hasLic = (AT.licensed || []).length || AT.shared || AT.partner;
+  const rowsA = [['us', ''], ...(hasPlug ? [['usplug', mk(AT.usplugMarkets || {})], ['plug', mk(AT.plugMarkets || {})]] : []),
+    ...(hasLic ? [['shared', mk(AT.sharedMarkets)], ['partner', mk(AT.partnerMarkets)]] : []), ['organic', '']];
   const attr = `<section class="panel glass"><div class="ph"><h2>Where the radio abroad comes from</h2><span class="s">${fmt(tot)} plays outside ${esc(S.E.HOME_MARKET)}</span></div>
     <div class="stack">${rowsA.map(([b]) => AT[b] ? `<span style="width:${pc(AT[b]).toFixed(2)}%;background:${SRC[b][1]}" title="${SRC[b][0]}"></span>` : '').join('')}</div>
     <div class="tw"><table class="fixed"><thead><tr><th>Source</th><th>Rule</th><th class="r">Plays</th><th class="r">Share</th><th>Markets</th></tr></thead><tbody>
-      ${rowsA.map(([b, m]) => `<tr><td><i class="sw" style="background:${SRC[b][1]}"></i><b>${SRC[b][0]}</b></td><td class="muted">${{ us: 'Mailed by us', shared: 'Mailed by us · partner active in market', partner: 'Not mailed · partner active in market', organic: 'Not mailed · no partner' }[b]}</td><td class="r num">${fmt(AT[b])}</td><td class="r num">${pc(AT[b]).toFixed(0)}%</td><td class="muted" style="font-size:12px">${m || '—'}</td></tr>`).join('')}
+      ${rowsA.map(([b, m]) => `<tr><td><i class="sw" style="background:${SRC[b][1]}"></i><b>${SRC[b][0]}</b></td><td class="muted">${SRC_RULE[b]}</td><td class="r num">${fmt(AT[b])}</td><td class="r num">${pc(AT[b]).toFixed(0)}%</td><td class="muted" style="font-size:12px">${m || '—'}</td></tr>`).join('')}
     </tbody></table></div>
+    ${(AT.pluggers || []).length ? `<div class="flags">${AT.pluggers.map(p => `<span class="flag">Radio plugger · ${esc(p.name)}${p.who ? ' (' + esc(p.who) + ')' : ''} · from ${esc(p.since)}${p.status === 'ended' ? ' · ended' : ''}</span>`).join('')}</div>` : ''}
     ${AT.overlap.length ? `<div class="flags"><span class="flag warn">Sent + licensed: ${esc(AT.overlap.join(', '))} · not separable</span></div>` : ''}</section>`;
   const rows = SV.rows || [];
   const chan = t => t.licensed ? `<span class="act shared">Direct + ${esc(t.licensed)}</span>` : esc(t.channel);
@@ -392,7 +399,8 @@ const DEALS = {
   actions: { title: 'Extra actions', add: 'Add action', list: '', status: ['done', 'planned'], stamp: 'week',
     cols: [['country', 'Territory', 'countries'], ['action', 'What we did', ''], ['date', 'Date', '', 'date']], hint: 'e.g. Reminder after the YouTube results · second mailout to CHR stations' },
   pluggers: { title: 'Pluggers', add: 'Add plugger', list: 'pluggers', status: ['shown', 'planning to show', 'active', 'ended'], stamp: 'since',
-    cols: [['region', 'Territory', 'countries'], ['name', 'Plugger', 'pluggers'], ['feedback', 'Feedback', '']] },
+    cols: [['region', 'Territory', 'countries'], ['name', 'Plugger', 'pluggers'], ['feedback', 'Feedback', '']],
+    hint: '“active” or “ended” credits the plugger: stations in that territory whose first play is from the Since week on count as Radio plugger.' },
   licensing: { title: 'Licensing', add: 'Add licensing', list: 'licensors', status: ['shown', 'planning to show', 'sent', 'started', 'stopped'], stamp: 'week',
     cols: [['country', 'Territory', 'countries'], ['company', 'Company', 'licensors'], ['note', 'Note', '']], hint: '“started” counts as an active partner. Use “Russia + CIS” or “WW” for worldwide.' },
   djpromo: { title: 'DJ promo', add: 'Add DJ pool', list: 'djpools', status: ['shown', 'planning to show', 'promo started', 'promo ended'], stamp: 'since',
