@@ -4,7 +4,7 @@ import { importContactWorkbook, classifier } from './engine/contacts.js';
 import { GitHubStore, DemoStore, savedConnection, saveConnection } from './store.js';
 
 /* ---------------- state ---------------- */
-const S = { store: null, D: null, E: null, view: { week: {}, cmp: {}, tab: {} }, inbox: { timelines: [], rm: null, zips: {} }, busy: false };
+const S = { store: null, D: null, E: null, view: { week: {}, cmp: {}, tab: {} }, inbox: { timelines: [], rm: null, zips: {} }, busy: false, dirty: new Map(), saving: 0 };
 const $ = (s, el = document) => el.querySelector(s);
 const app = () => $('#view');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -147,7 +147,7 @@ function viewTracks(){
   document.querySelectorAll('[data-open]').forEach(c => { c.onclick = e => { if (!e.target.closest('[data-arch]')) go('t-' + c.dataset.open); }; c.onkeydown = e => { if (e.key === 'Enter') go('t-' + c.dataset.open); }; });
   document.querySelectorAll('[data-arch]').forEach(b => b.onclick = async e => { e.stopPropagation();
     const t = S.D.songs.find(x => x.id === b.dataset.arch); if (!t) return; t.archived = !t.archived; viewTracks();
-    try { await saveSongs(`${t.archived ? 'Archive' : 'Restore'} ${t.name}`); toast(t.archived ? `${t.name} archived · out of weekly updates` : `${t.name} is back in weekly updates`); }
+    try { await saveSongs(`${t.archived ? 'Archive' : 'Restore'} ${t.name}`, t.id); toast(t.archived ? `${t.name} archived · out of weekly updates` : `${t.name} is back in weekly updates`); }
     catch { t.archived = !t.archived; viewTracks(); } });
 }
 function addTrackSheet(){
@@ -164,7 +164,7 @@ function addTrackSheet(){
     if (S.E.songFor(name) && S.E.norm(S.E.songFor(name).name) === S.E.norm(name)){ toast('That track is already in the list'); return; }
     const id = 't' + Date.now().toString(36);
     S.D.songs.push({ id, name, artist, aliases: [], songstatsId: '', cover: '', releaseDate: $('#nr', sc).value || '', createdWeek: S.E.weekLabelFor(new Date()), archived: false, territories: [], pluggers: [], licensing: [], djpromo: [], notes: '' });
-    try { await saveSongs('Add ' + name); close(); toast(name + ' added'); go('t-' + id); } catch { S.D.songs.pop(); } };
+    try { await saveSongs('Add ' + name, id); close(); toast(name + ' added'); go('t-' + id); } catch { S.D.songs.pop(); } };
   setTimeout(() => $('#nt', sc).focus(), 50);
 }
 const ICON_ARCHIVE = '<svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M0 2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75v1.5A1.75 1.75 0 0 1 15 5.995v7.255A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25V5.995A1.75 1.75 0 0 1 0 4.25ZM2.5 6v7.25c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V6Zm-.75-3.5a.25.25 0 0 0-.25.25v1.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25v-1.5a.25.25 0 0 0-.25-.25ZM6 8.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5A.75.75 0 0 1 6 8.25Z"/></svg>';
@@ -359,8 +359,8 @@ function dataLists(){
 }
 // setup edits save themselves 1.5 s after the last change: one commit per burst of edits
 let _saveT = null;
-function autosave(s){ clearTimeout(_saveT); const b = $('#btnSave'); if (b) b.textContent = 'Saving…';
-  _saveT = setTimeout(async () => { try { await saveSongs(`Update ${s.name} setup`); const b2 = $('#btnSave'); if (b2) b2.textContent = 'Saved'; } catch {} }, 1500); }
+function autosave(s){ clearTimeout(_saveT); touch(s.id); const b = $('#btnSave'); if (b) b.textContent = 'Saving…';
+  _saveT = setTimeout(async () => { try { await saveSongs(`Update ${s.name} setup`, s.id); const b2 = $('#btnSave'); if (b2) b2.textContent = 'Saved'; } catch {} }, 1500); }
 function bindDeals(s, re){
   document.querySelectorAll('[data-deal]').forEach(x => x.onchange = () => { const [kind, i, k] = x.dataset.deal.split(':');
     const r = s[kind][+i]; r[k] = k === 'countries' ? x.value.split(',').map(v => v.trim()).filter(Boolean) : x.value.trim(); autosave(s); });
@@ -402,15 +402,43 @@ function bindSetup(s){
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { T.splice(+b.dataset.rm, 1); re(); });
   const add = $('#addTerr'); if (add) add.onchange = () => { if (add.value){ T.push({ name: add.value, wave: 1, sent: false }); re(); } };
   bindDeals(s, re);
-  const ss = $('#ssid'); if (ss) ss.onchange = () => { s.songstatsId = ss.value.trim(); };
-  const ar = $('#btnArchive'); if (ar) ar.onclick = async () => { s.archived = !s.archived; await saveSongs(`${s.archived ? 'Archive' : 'Restore'} ${s.name}`); re(); };
-  const sv = $('#btnSave'); if (sv) sv.onclick = async () => { clearTimeout(_saveT); await saveSongs(`Update ${s.name} setup`); sv.textContent = 'Saved'; };
+  const ss = $('#ssid'); if (ss) ss.onchange = () => { s.songstatsId = ss.value.trim(); touch(s.id); };
+  const ar = $('#btnArchive'); if (ar) ar.onclick = async () => { s.archived = !s.archived; await saveSongs(`${s.archived ? 'Archive' : 'Restore'} ${s.name}`, s.id); re(); };
+  const sv = $('#btnSave'); if (sv) sv.onclick = async () => { clearTimeout(_saveT); await saveSongs(`Update ${s.name} setup`, s.id); sv.textContent = 'Saved'; };
 }
-async function saveSongs(msg){
-  const files = [{ path: DATA.songs, text: JSON.stringify(S.D.songs, null, 1) }];
-  if (learnLists()) files.push({ path: DATA.lists, text: JSON.stringify(S.D.lists, null, 1) });
-  try { await S.store.commit(files, msg); engine(); }
+// A save sends only the tracks this tab changed: they are laid over the latest songs.json on GitHub, and every other
+// track is refreshed from it. A tab left open for days can no longer undo an archive or an edit made elsewhere.
+const touch = id => S.dirty.set(id, (S.dirty.get(id) || 0) + 1);
+function adoptSongs(remote, keep){
+  const byId = new Map(S.D.songs.map(s => [s.id, s])), out = [];
+  for (const r of remote){
+    const l = byId.get(r.id);
+    if (keep.has(r.id)){ if (l) out.push(l); continue; }                 // ours wins; gone here means removed here
+    if (l){ for (const k of Object.keys(l)) delete l[k]; Object.assign(l, r); out.push(l); } else out.push(r);   // same object, latest content
+  }
+  for (const id of keep) if (!remote.some(r => r.id === id) && byId.has(id)) out.push(byId.get(id));   // added here
+  return out;
+}
+function mergeLists(remote){
+  const R = remote ? JSON.parse(remote) : {}, L = S.D.lists || {};
+  for (const [k, v] of Object.entries(L)){ R[k] = R[k] || []; for (const x of v || []) if (!R[k].some(y => String(y).toLowerCase() === String(x).toLowerCase())) R[k].push(x); }
+  return R;
+}
+async function saveSongs(msg, id){
+  if (id) touch(id);
+  const sent = new Map(S.dirty);
+  let merged = null, lists = null;
+  const files = [{ path: DATA.songs, merge: remote => JSON.stringify(merged = adoptSongs(remote ? JSON.parse(remote) : [], new Set(sent.keys())), null, 1) }];
+  if (learnLists()) files.push({ path: DATA.lists, merge: remote => JSON.stringify(lists = mergeLists(remote), null, 1) });
+  S.saving++;
+  try {
+    await S.store.commit(files, msg);
+    if (merged) S.D.songs = merged; if (lists) S.D.lists = lists;
+    for (const [k, v] of sent) if (S.dirty.get(k) === v) S.dirty.delete(k);   // edited again while saving: stays for the next save
+    engine();
+  }
   catch (e){ toast('Could not save: ' + e.message, 5000); throw e; }
+  finally { S.saving--; }
 }
 
 /* ---- partner report sheet ---- */
@@ -535,6 +563,10 @@ async function runBuild(week, songs){
   const step = (p, t) => { prog.style.width = p + '%'; btn.textContent = t; };
   try {
     const id = weekId(week), songstats = {};
+    step(5, 'Reading the latest data…');
+    if (S.dirty.size) await saveSongs('Save pending setup edits');
+    await load();   // build on what is on GitHub now, not on what this tab loaded hours ago
+    const ids = new Set(songs.map(s => s.id)); songs = S.D.songs.filter(s => ids.has(s.id) && !s.archived);
     step(10, 'Reading Songstats…');
     await Promise.all(songs.map(async s => { const r = await S.store.readJSON(`songstats/${id}/${s.id}.json`).catch(() => null); if (r) songstats[s.id] = r; }));
     step(35, 'Running the rules…');
@@ -546,7 +578,7 @@ async function runBuild(week, songs){
     const files = [
       { path: DATA.history, text: JSON.stringify(S.D.history, null, 1) }, { path: DATA.airplay, text: JSON.stringify(S.D.airplay, null, 1) },
       { path: DATA.tasks, text: JSON.stringify(S.D.tasks, null, 1) }, { path: DATA.registry, text: JSON.stringify(S.D.registry, null, 1) },
-      { path: DATA.songs, text: JSON.stringify(S.D.songs, null, 1) },
+      { path: DATA.songs, merge: remote => { const R = remote ? JSON.parse(remote) : S.D.songs; for (const r of R){ const l = S.D.songs.find(x => x.id === r.id); if (l && l.cover && !r.cover) r.cover = l.cover; } return JSON.stringify(R, null, 1); } },
       ...S.inbox.timelines.map(f => ({ path: `inputs/${id}/s4a/${f.name}`, text: f.text })),
       ...(S.inbox.rm ? [{ path: `inputs/${id}/radiomonitor.csv`, text: S.inbox.rm.text }] : []),
       ...Object.entries(S.inbox.zips).map(([sid, sec]) => ({ path: `inputs/${id}/songstats-zip/${sid}.json`, text: JSON.stringify(sec) })),
@@ -621,5 +653,12 @@ async function boot(){
   shell();
   if (S.store.mode === 'demo' && !window.__DEMO__) location.hash = 'connect';
   window.addEventListener('hashchange', route); route();
+  // a tab left open for a while reloads when you come back to it: latest data and latest app version
+  let hiddenAt = 0;
+  const idle = () => !S.busy && !S.saving && !S.dirty.size && !S.inbox.timelines.length && !S.inbox.rm && !Object.keys(S.inbox.zips).length;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden){ hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 15 * 60e3 && idle()) location.reload();
+  });
 }
 boot();

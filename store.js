@@ -19,29 +19,32 @@ export class GitHubStore {
   async readJSON(path){ const t = await this.readText(path); return t == null ? null : JSON.parse(t); }
   async readBlob(path){ const r = await this.api(`/contents/${encodeURI(path)}?ref=${this.branch}`, { headers: { Accept: 'application/vnd.github.raw' }, cache: 'no-store' }); return r ? r.blob() : null; }
   async list(path){ const r = await this.api(`/contents/${encodeURI(path)}?ref=${this.branch}`, { cache: 'no-store' }); return r ? r.json() : []; }
-  // files: [{path, text}] or [{path, base64}] — one commit, all or nothing.
+  // files: [{path, text}] or [{path, base64}] or [{path, merge}] — one commit, all or nothing.
+  // A merge file is rebuilt from the copy on GitHub at the moment of saving: merge(textOnGitHub) returns the new text,
+  // so a save only changes what this tab changed and never undoes what was saved elsewhere.
   // Saves run one at a time (an autosave and a click never race), and if the branch moved in the meantime
-  // (a sync or PDF workflow committed, or another person saved) the commit is rebuilt on top of the new head.
+  // (a sync or PDF workflow committed, or another tab saved) the commit is rebuilt on top of the new head.
   commit(files, message){
     const run = this._queue.then(() => this._commit(files, message));
     this._queue = run.catch(() => {});
     return run;
   }
+  async _blob(content){ return (await (await this.api('/git/blobs', { method: 'POST', body: JSON.stringify({ content, encoding: 'base64' }) })).json()).sha; }
+  async _textAt(path, sha){ const r = await this.api(`/contents/${encodeURI(path)}?ref=${sha}`, { headers: { Accept: 'application/vnd.github.raw' } }); return r ? r.text() : null; }
   async _commit(files, message){
-    const tree = [];
-    for (const f of files){
-      const blob = await (await this.api('/git/blobs', { method: 'POST', body: JSON.stringify({ content: f.base64 || b64(f.text), encoding: 'base64' }) })).json();
-      tree.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
-    }
+    const fixed = [];
+    for (const f of files) if (!f.merge) fixed.push({ path: f.path, mode: '100644', type: 'blob', sha: await this._blob(f.base64 || b64(f.text)) });
     for (let attempt = 1; ; attempt++){
-      const ref = await (await this.api(`/git/ref/heads/${this.branch}`)).json();
-      const base = await (await this.api(`/git/commits/${ref.object.sha}`)).json();
+      const ref = await (await this.api(`/git/ref/heads/${this.branch}`)).json(), head = ref.object.sha;
+      const base = await (await this.api(`/git/commits/${head}`)).json();
+      const tree = fixed.slice();
+      for (const f of files) if (f.merge) tree.push({ path: f.path, mode: '100644', type: 'blob', sha: await this._blob(b64(f.merge(await this._textAt(f.path, head)))) });
       const t = await (await this.api('/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha, tree }) })).json();
-      const c = await (await this.api('/git/commits', { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [ref.object.sha] }) })).json();
+      const c = await (await this.api('/git/commits', { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [head] }) })).json();
       try { await this.api(`/git/refs/heads/${this.branch}`, { method: 'PATCH', body: JSON.stringify({ sha: c.sha }) }); return c.sha; }
       catch (e){
-        if (attempt >= 5 || !/GitHub 422/.test(e.message)) throw e;
-        await new Promise(r => setTimeout(r, 400 * attempt));
+        if (attempt >= 6 || !/GitHub 422/.test(e.message)) throw e;
+        await new Promise(r => setTimeout(r, 500 * attempt));
       }
     }
   }
@@ -56,7 +59,7 @@ export class DemoStore {
   async readJSON(p){ const v = this.files[p]; return v == null ? null : (typeof v === 'string' ? JSON.parse(v) : JSON.parse(JSON.stringify(v))); }
   async readBlob(){ return null; }
   async list(p){ const pre = p.replace(/\/?$/, '/'); return Object.keys(this.files).filter(k => k.startsWith(pre)).map(k => ({ name: k.slice(pre.length), path: k, type: 'file' })); }
-  async commit(files){ for (const f of files) this.files[f.path] = f.text != null ? f.text : '(binary)'; await new Promise(r => setTimeout(r, 450)); return 'demo'; }
+  async commit(files){ for (const f of files) this.files[f.path] = f.merge ? f.merge(await this.readText(f.path)) : f.text != null ? f.text : '(binary)'; await new Promise(r => setTimeout(r, 450)); return 'demo'; }
   async dispatch(){ await new Promise(r => setTimeout(r, 300)); }
   async lastRun(){ return { status: 'completed', conclusion: 'success', updated_at: new Date().toISOString(), demo: true }; }
 }
