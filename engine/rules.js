@@ -252,7 +252,7 @@ function todayUTC_(){ var n=new Date(); return new Date(Date.UTC(n.getUTCFullYea
 // Building a week that is already over (e.g. W49 on the Monday of W50): the radio "new this week" window is that week's
 // Monday-Sunday, stations whose first play came after it are left out, and the Spotify timeline stops on its Sunday.
 // Building the current week keeps the rolling "last 7 days from today" window.
-var CUT_ = null, WIN_ = 7;
+var CUT_ = null, WIN_ = 6;
 function cutDay_(){ return CUT_ || todayUTC_(); }
 
 /* ---------- STAGE-1 TEST: print facts for every track ---------- */
@@ -365,7 +365,7 @@ function cityOf_(loc, country){ var l=String(loc||''), i=l.lastIndexOf(' · '); 
 function rankStations_(F, focusTerr){
   var map=importantMap_();
   if (F.all_stations && F.all_stations.length){
-    var g={}, winStart=(F.radio_cut||cutDay_().getTime())-WIN_*864e5;
+    var g={}, winStart=(F.radio_cut||cutDay_().getTime())-(F.radio_window!=null?F.radio_window:7)*864e5;
     F.all_stations.forEach(function(s){ var e=registryMatch_(s.station,s.country,map), city=cityOf_(s.location,s.country);
       var key=ctryKey_(s.country)+'|'+(e?('R:'+nk_(e.n)):('A:'+autoKey_(s.station,city)));
       var c=g[key]; if(!c){ c=g[key]={station:e?e.n:s.station, country:s.country, tier:e?e.tier:0, rated:!!e, plays:0, feeds:0, cities:{}, fp:null, top:-1, rawNames:{}}; }
@@ -1168,8 +1168,8 @@ function renderPartnerV3_(F, prevF, week, P){
   var full = snaps.filter(function(s){ return s.f; }).map(function(s){ return { w: s.week, f: s.f }; }).concat([{ w: week, f: F }]), series = full.slice(-10);
   var gain = function(k){ var c = F[k], p = prevF ? prevF[k] : null; return (c != null && p != null && c - p > 0) ? c - p : null; };
   var plus = function(v, unit){ return v ? '+' + human_(v) + (unit ? ' ' + unit : '') : ''; };
-  var period = (P && P.title) || 'This week', than = P ? (P.than || ' in this period') : ' this week', inP = P ? (P.base ? ' ' + String(P.vs || 'in this period').replace(/^growth /, '') : ' since release') : ' this week';
-  var range = wb ? (dShort_(wb.start) + ' – ' + dLong_(wb.end)) : '';
+  var period = (P && P.title) || 'This week', than = P ? (P.than || ' in this period') : ' this week', inP = P ? (P.base ? ' ' + String(P.vs || 'in this period').replace(/^growth /, '') : ' since release') : ' this week', newP = (!P || P.kind === 'days7') ? (P ? ' in the last 7 days' : ' this week') : inP;
+  var dd = dataDate_(F, week), range = wb ? ((dd < wb.end ? dShort_(new Date(dd.getTime() - 6 * 864e5)) + ' – ' + dLong_(dd) : dShort_(wb.start) + ' – ' + dLong_(wb.end))) : '';
   var sub = (P && P.sub) ? P.sub : (week + ' · ' + range);
   var logo = '<img src="data:image/png;base64,' + LOGO_B64 + '">';
   var foot = function(n){ return '<div class="ft"><span>' + esc_(T) + (artist ? ' · ' + esc_(artist) : '') + ' · Roton Music</span><span>' + esc_(sub) + ' · __PN__</span></div>'; };
@@ -1179,7 +1179,7 @@ function renderPartnerV3_(F, prevF, week, P){
   var stations = (F.stations_c && F.stations_c.length) ? F.stations_c : (F.top_stations || []);
   var countries = F.countries_on_air || (function(){ var o = {}; stations.forEach(function(s){ o[ctryKey_(s.country)] = 1; }); return Object.keys(o).length; })();
   var prevCountries = prevF ? (prevF.countries_on_air || null) : null;
-  var newSt = ((P && P.newStations && P.kind !== 'week') ? P.newStations : stations.filter(function(s){ return s.isNew; }))
+  var newSt = ((P && P.newStations && P.kind !== 'week') ? P.newStations : stations.filter(function(s){ if (!s.isNew) return false; if (!P || P.kind !== 'days7' || !P.from) return true; var fd = firstPlayDate_(s.first, week); return !fd || fd >= P.from; }))
     .slice().sort(function(a, b){ return (b.plays || 0) - (a.plays || 0); });
   var newAbroad = newSt.filter(function(s){ return ctryKey_(s.country) !== home; });
   var spotify = F.total_streams || 0;
@@ -1198,7 +1198,7 @@ function renderPartnerV3_(F, prevF, week, P){
     .filter(function(k){ return k[1] != null && k[1] !== 0; }).slice(0, 6);
   // the week in short
   var facts = [];
-  if (newSt.length) facts.push('<b>' + newSt.length + ' new station' + (newSt.length === 1 ? '' : 's') + '</b> on air' + inP + (newSt.length ? ', including ' + esc_(joinAnd_(newSt.slice(0, 2).map(function(s){ return s.station + ' (' + s.country + ')'; }))) : '') + '.');
+  if (newSt.length) facts.push('<b>' + newSt.length + ' new station' + (newSt.length === 1 ? '' : 's') + '</b> on air' + newP + (newSt.length ? ', including ' + esc_(joinAnd_(newSt.slice(0, 2).map(function(s){ return s.station + ' (' + s.country + ')'; }))) : '') + '.');
   var base = (P && P.base) ? P.base : (series.length >= 5 ? { week: series[series.length - 5].w, f: series[series.length - 5].f } : (series.length > 1 ? { week: series[0].w, f: series[0].f } : null));
   var bm = {}; ((base && base.f && base.f.markets) || []).forEach(function(m){ bm[norm_(m[0])] = m[1]; });
   var grow = (F.markets || []).filter(function(m){ var b = bm[norm_(m[0])]; return b && m[1] > b && norm_(m[0]) !== norm_(HOME_MARKET); }).map(function(m){ return [m[0], bm[norm_(m[0])], m[1]]; });
@@ -1213,11 +1213,11 @@ function renderPartnerV3_(F, prevF, week, P){
   var p1 = '<div class="dark cv">' + '<div class="top">' + logo + '<div class="k">Partner report<span>' + esc_(sub) + '</span></div></div>'
     + (artist ? '<div class="artist">' + esc_(artist) + '</div>' : '') + '<div class="title D" style="font-size:' + ts + 'pt">' + esc_(T) + '</div>'
     + '<div class="lead">' + lead.join(' ') + '</div>'
-    + '<div class="kp">' + kp.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? '+' + human_(k[2]) + ' ' + esc_(period.toLowerCase() === 'this week' ? 'this week' : '') : '') + '</div></div>'; }).join('') + '</div></div>'
+    + '<div class="kp">' + kp.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? '+' + human_(k[2]) + ' ' + esc_(!P ? 'this week' : P.kind === 'days7' ? inP.trim() : '') : '') + '</div></div>'; }).join('') + '</div></div>'
     + '<div class="body">'
     + (facts.length ? '<div>' + sh(esc_(period) + ' in short', '') + '<div class="hl">' + facts.slice(0, 4).map(function(f, i){ return '<div><i class="D">0' + (i + 1) + '</i><span>' + f + '</span></div>'; }).join('') + '</div></div>' : '')
     + '<div class="cols"><div>' + sh('Where it plays', 'share of radio plays') + shareTiles3_(F.markets || [], stations, F.radio_plays) + '</div>'
-    + '<div>' + sh('New on air', esc_(period.toLowerCase())) + (newSt.length ? newByMarket3_(newSt) : '<div class="m">No first plays in this period. Rotation keeps building on the stations already playing it.</div>') + '</div></div>'
+    + '<div>' + sh('New on air', esc_(newP.trim())) + (newSt.length ? newByMarket3_(newSt) : '<div class="m">No first plays in this period. Rotation keeps building on the stations already playing it.</div>') + '</div></div>'
     + '</div>' + foot();
 
   /* ---- page 2: radio ---- */
@@ -1231,10 +1231,10 @@ function renderPartnerV3_(F, prevF, week, P){
     var NMAX = 16, nwA = newSt.slice(0, NMAX), nwB = newSt.slice(NMAX);
     var where = function(s){ var l = String(s.location || '').replace(/^\d+ feeds · /, ''), c = l.split(' · ')[0]; return (c && c !== s.country) ? c : ''; };
     p2 = bar('Radio') + '<div class="body">' + chart
-      + '<div>' + sh('New on air', newSt.length + ' station' + (newSt.length === 1 ? '' : 's') + ' · first play' + esc_(inP)) + (nwA.length ? '<table><thead><tr><th>Station</th><th>City</th><th>Market</th><th class="r">First play</th><th class="r">Plays</th></tr></thead><tbody>'
+      + '<div>' + sh('New on air', newSt.length + ' station' + (newSt.length === 1 ? '' : 's') + ' · first play' + esc_(newP)) + (nwA.length ? '<table><thead><tr><th>Station</th><th>City</th><th>Market</th><th class="r">First play</th><th class="r">Plays</th></tr></thead><tbody>'
         + nwA.map(function(s){ return '<tr><td class="w">' + T_star_(s) + esc_(s.station) + '</td><td class="m w">' + esc_(where(s)) + '</td><td class="nw">' + esc_(s.country) + '</td><td class="r m nw">' + esc_(s.first || '') + '</td><td class="r b">' + fmtInt_(s.plays) + '</td></tr>'; }).join('') + '</tbody></table>'
         + (nwB.length ? '<div class="note">Also new: ' + esc_(nwB.map(function(s){ return s.station + ' (' + s.country + ')'; }).join(', ')) + '</div>' : '')
-        : '<div class="m">No first plays' + esc_(inP) + '. Rotation keeps building on the stations already playing it.</div>') + '</div>'
+        : '<div class="m">No first plays' + esc_(newP) + '. Rotation keeps building on the stations already playing it.</div>') + '</div>'
       + '<div class="cols"><div>' + sh('Top stations', 'plays to date') + '<table><thead><tr><th>Station</th><th>Market</th><th class="r">Plays</th></tr></thead><tbody>'
         + top.slice(0, newSt.length > 8 ? 8 : 10).map(function(s){ return '<tr><td class="w">' + T_star_(s) + esc_(s.station) + (s.isNew ? '<span class="new">NEW</span>' : '') + '</td><td class="m nw">' + esc_(s.country) + '</td><td class="r b">' + fmtInt_(s.plays) + '</td></tr>'; }).join('') + '</tbody></table><div class="note">★ priority station in its market</div></div>'
       + '<div>' + (air.length ? sh('Airplay charts', 'Radiomonitor') + '<table><thead><tr><th>Market</th><th class="r">Now</th><th class="r">Peak</th><th class="r">Weeks</th></tr></thead><tbody>'
@@ -1538,8 +1538,8 @@ function clone_(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); }
 // One track, one week: exactly the per-track body of the legacy runWeekly_, minus rendering.
 function buildTrackWeek(o){
   var wb = weekBounds_(o.week), past = !!(wb && wb.end < todayUTC_());
-  CUT_ = past ? wb.end : null; WIN_ = past ? 6 : 7;
-  try { return buildTrackWeekAt_(o); } finally { CUT_ = null; WIN_ = 7; }
+  CUT_ = past ? wb.end : null; WIN_ = 6;
+  try { return buildTrackWeekAt_(o); } finally { CUT_ = null; WIN_ = 6; }
 }
 function buildTrackWeekAt_(o){
   var display = o.display, week = o.week;
@@ -1603,26 +1603,33 @@ function weekBounds_(label){ var m = String(label).match(/Week\s+(\d+)\s+(\d{4})
   var j4 = new Date(Date.UTC(y, 0, 4)), mon = new Date(j4.getTime() - ((j4.getUTCDay() + 6) % 7) * 864e5 + (w - 1) * 7 * 864e5);
   return { start: mon, end: new Date(mon.getTime() + 6 * 864e5) }; }
 function dShort_(d){ return d.getUTCDate() + ' ' + MON_[d.getUTCMonth()]; }
+// the day a snapshot's data was read (Songstats cut-off), never later than its week's Sunday
+function dataDate_(f, week){ var wb = weekBounds_(week), d = f && f.radio_cut ? new Date(f.radio_cut) : (f && f.built_at ? new Date(String(f.built_at).slice(0, 10) + 'T00:00:00Z') : null);
+  return d && wb && d < wb.end ? d : (wb ? wb.end : d); }
 function dLong_(d){ return dShort_(d) + ' ' + d.getUTCFullYear(); }
 function ymdD_(s){ var d = new Date(String(s) + 'T00:00:00Z'); return isNaN(d) ? null : d; }
-var PERIODS_ = { week: 'This week', month: 'Last 30 days', year: 'Last 12 months', release: 'Since release', custom: 'Custom period' };
+var PERIODS_ = { week: 'This week', days7: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months', release: 'Since release', custom: 'Custom period' };
 function partnerPeriod_(display, week, opt){
   opt = opt || {}; var kind = PERIODS_[opt.period] ? opt.period : 'week', all = trackSnaps_(display);
   var endW = week;
   if (kind === 'custom' && opt.to){ var to = ymdD_(opt.to), best = null;
     all.forEach(function(r){ var b = weekBounds_(r.week); if (b && b.start <= to && (!best || repWeekIdx_(r.week) > repWeekIdx_(best))) best = r.week; }); if (best) endW = best; }
   var cur = snapFor_(display, endW); if (!cur) return null;
-  var eb = weekBounds_(endW), song = songFor_(display), rel = song && song.releaseDate ? ymdD_(song.releaseDate) : null;
+  var eb = weekBounds_(endW), ed = dataDate_(cur.f, endW) || eb.end, song = songFor_(display), rel = song && song.releaseDate ? ymdD_(song.releaseDate) : null;
   if (kind === 'week'){ var pv = loadPrevSnap_(display, endW); return { kind: kind, week: endW, cur: cur, base: pv, P: null, label: PERIODS_.week }; }
+  if (kind === 'days7'){ var pb = loadPrevSnap_(display, endW), dd = dataDate_(cur.f, endW), d0 = new Date(dd.getTime() - 6 * 864e5), pd = pb ? dataDate_(pb.f, pb.week) : null;
+    return { kind: kind, week: endW, cur: cur, base: pb, from: d0, to: dd, label: PERIODS_.days7,
+      P: { title: PERIODS_.days7, vs: pd ? 'growth since ' + dShort_(pd) : 'totals since release', than: pd ? ' since ' + dShort_(pd) : '', sub: dShort_(d0) + ' – ' + dLong_(dd) + ' · Roton Music',
+        snaps: all.filter(function(r){ return repWeekIdx_(r.week) < repWeekIdx_(endW); }), base: pb, maxBars: 12, newStations: null, from: d0, newTitle: 'New on air in the last 7 days' } }; }
   var from = null;
-  if (kind === 'month') from = new Date(eb.end.getTime() - 30 * 864e5);
-  if (kind === 'year') from = new Date(eb.end.getTime() - 365 * 864e5);
+  if (kind === 'month') from = new Date(ed.getTime() - 30 * 864e5);
+  if (kind === 'year') from = new Date(ed.getTime() - 365 * 864e5);
   if (kind === 'custom') from = ymdD_(opt.from);
   var base = null;
   if (from) all.forEach(function(r){ var b = weekBounds_(r.week); if (b && b.end <= from && repWeekIdx_(r.week) < repWeekIdx_(endW) && (!base || repWeekIdx_(r.week) > repWeekIdx_(base.week))) base = r; });
   if (from && !base) kind = kind === 'custom' ? 'custom' : 'release';            // track is younger than the period: it is "since release"
   var startTxt = base ? dShort_(weekBounds_(base.week).end) : (rel ? dShort_(rel) : 'release');
-  var range = (kind === 'custom' ? dShort_(from) : startTxt) + ' – ' + dLong_(eb.end);
+  var range = (kind === 'custom' ? dShort_(from) : startTxt) + ' – ' + dLong_(ed);
   var title = kind === 'release' ? 'Since release' : (kind === 'custom' ? range : PERIODS_[kind]);
   var inWin = all.filter(function(r){ var i = repWeekIdx_(r.week); return i < repWeekIdx_(endW) && (!base || i >= repWeekIdx_(base.week)); });
   var newSt = null;
@@ -1632,7 +1639,7 @@ function partnerPeriod_(display, week, opt){
   var P = { title: title, vs: base ? 'growth since ' + startTxt : 'totals since release', than: base ? ' than on ' + startTxt : '',
     sub: endW + ' · ' + (kind === 'custom' ? range : kind === 'release' ? 'Since release' + (rel ? ' (' + dLong_(rel) + ')' : '') : title + ' · ' + range) + ' · Roton Music',
     snaps: inWin, base: base, maxBars: 12, newStations: newSt || [], newTitle: kind === 'release' ? 'On air' : 'New on air in this period' };
-  return { kind: kind, week: endW, cur: cur, base: base, P: P, label: title, from: from, to: eb.end };
+  return { kind: kind, week: endW, cur: cur, base: base, P: P, label: title, from: from, to: ed };
 }
 function renderPartner(display, week, opt){
   var R = partnerPeriod_(display, week, opt); if (!R) return null;
@@ -1644,7 +1651,7 @@ function partnerFileName(display, week, opt){
   var s = songFor_(display), R = partnerPeriod_(display, week, opt), name = s ? s.name : display, w = R ? R.week : week;
   var base = reportFileName_(name, w, false).replace(/\.html$/, '');
   if (!R || R.kind === 'week') return base;
-  if (R.kind === 'custom') return name + '_' + dShort_(R.from) + '-' + dLong_(R.to);
+  if (R.kind === 'custom' || R.kind === 'days7') return name + '_' + dShort_(R.from) + '-' + dLong_(R.to);
   return base + ' (' + { month: 'last 30 days', year: 'last 12 months', release: 'since release' }[R.kind] + ')';
 }
 

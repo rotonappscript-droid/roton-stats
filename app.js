@@ -522,7 +522,7 @@ async function saveSongs(msg, id){
 }
 
 /* ---- partner report sheet ---- */
-const PERIOD_TABS = [['week', 'This week'], ['month', 'Last 30 days'], ['year', 'Last 12 months'], ['release', 'Since release'], ['custom', 'Custom']];
+const PERIOD_TABS = [['week', 'This week'], ['days7', 'Last 7 days'], ['month', 'Last 30 days'], ['year', 'Last 12 months'], ['release', 'Since release'], ['custom', 'Custom']];
 const PARTNER_DESIGN_SINCE = '2026-12-07T16:00:00Z';   // partner report v3: four pages, weekly charts
 async function partnerSheet(s, week){
   const today = new Date().toISOString().slice(0, 10), b = S.E.weekBounds(week);
