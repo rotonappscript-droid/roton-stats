@@ -1098,6 +1098,243 @@ function renderPartnerV2_(F, prevF, week, P){
   return T_number_(T_doc_(reportFileName_(T, week, true).replace(/\.html$/,''), [p1,p2,p3].filter(Boolean).map(T_page_)));
 }
 
+/* ===================== PARTNER REPORT v3 (Dec 2026) =====================
+   Same content rules as v2: positive news only (no drops shown), no contact names, English.
+   Four pages, always the same blocks in the same place:
+     1 Snapshot   hero, six headline numbers with this week's gain, the week in short, new on air
+     2 Radio      plays week by week, where it plays, top stations, every new station, airplay charts
+     3 Streaming  Spotify streams to date + added per week, playlists
+     4 Social     TikTok / Instagram / YouTube / Shorts with gain and trend, Shazam charts
+   A block with no data is left out; a page with no blocks is left out. */
+var P3_CSS = [
+'@page{size:A4;margin:0}*{box-sizing:border-box;margin:0;padding:0}',
+'body{font-family:"Inter",Helvetica,Arial,sans-serif;color:#212224;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:10.5pt;line-height:1.4}',
+'.pg{width:210mm;height:297mm;position:relative;overflow:hidden;page-break-after:always;display:flex;flex-direction:column}',
+'.pg:last-child{page-break-after:auto}',
+'.D{font-family:"Anybody",Helvetica,Arial,sans-serif;font-stretch:125%}',
+'.dark{background:#212224;color:#EDEDED}',
+'.cv{padding:11mm 14mm 8mm}',
+'.top{display:flex;justify-content:space-between;align-items:center}',
+'.top img{height:9mm}',
+'.top .k{font:600 7.5pt/1.3 "Inter",sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#F6B505;text-align:right}',
+'.top .k span{display:block;color:#9a9b9d;letter-spacing:.12em;margin-top:1mm}',
+'.artist{margin-top:9mm;font:700 9pt "Inter",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#F6B1CE}',
+'.title{font-weight:850;line-height:.95;margin-top:3mm;color:#fff;letter-spacing:-.01em}',
+'.lead{margin-top:4.5mm;font-size:11pt;line-height:1.5;color:#d8d8d8;max-width:165mm}.lead b{color:#fff;font-weight:650}',
+'.kp{display:grid;grid-template-columns:repeat(3,1fr);margin-top:7mm;border-top:1px solid #3a3b3e}',
+'.kp>div{padding:3.6mm 0 3mm;border-bottom:1px solid #3a3b3e}',
+'.kp>div:not(:nth-child(3n)){padding-right:5mm}',
+'.kp .l{font:600 7pt "Inter",sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#9a9b9d}',
+'.kp .v{font-size:24pt;font-weight:800;line-height:1.05;margin-top:2mm;color:#fff}',
+'.kp .g{font:650 9pt "Inter",sans-serif;color:#F6B505;margin-top:1mm;min-height:4mm}',
+'.bar{display:flex;justify-content:space-between;align-items:center;padding:6mm 14mm 5mm;background:#212224}',
+'.bar img{height:7mm}.bar .k{font:600 7.5pt "Inter",sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#F6B505}',
+'.body{padding:6mm 14mm 0;flex:1;display:flex;flex-direction:column;gap:6mm}',
+'.sh{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid #212224;padding-bottom:1.6mm;margin-bottom:3mm}',
+'.sh h2{font-size:13pt;font-weight:800}.sh span{font:500 7.5pt "Inter",sans-serif;color:#8a8b8d;letter-spacing:.08em;text-transform:uppercase}',
+'.cols{display:grid;grid-template-columns:1fr 1fr;gap:9mm}',
+'.hl{display:grid;gap:2.4mm}.hl div{display:grid;grid-template-columns:10mm 1fr;align-items:baseline;font-size:10.5pt;line-height:1.42}',
+'.hl i{font-style:normal;font-weight:800;font-size:13pt;color:#1F553B}.hl b{font-weight:700}',
+'.big{display:flex;align-items:baseline;gap:4mm}.big .n{font-size:38pt;font-weight:850;line-height:1;color:#1F553B}.big .t{font-size:11pt;color:#55575a;max-width:60mm}',
+'table{width:100%;border-collapse:collapse;font-size:9pt}',
+'th{font:600 6.8pt "Inter",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#8a8b8d;text-align:left;padding:0 0 1.5mm;border-bottom:1px solid #d7d7d7}',
+'td{padding:1.55mm 0;border-bottom:1px solid #ececec;vertical-align:top}td+td,th+th{padding-left:3mm}',
+'.nw{white-space:nowrap}td.w{max-width:58mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.r{text-align:right}.m{color:#7a7b7d}.s{font-size:7.6pt;color:#8a8b8d}.b{font-weight:700}',
+'.star{color:#F6B505}.new{display:inline-block;font:700 6.3pt "Inter",sans-serif;letter-spacing:.1em;background:#F6B1CE;color:#212224;padding:.3mm 1.4mm;margin-left:1.5mm;vertical-align:1px}',
+'.gn{color:#1F553B;font-weight:700}',
+'.wk{display:grid;grid-template-columns:1fr 40mm;gap:6mm;align-items:end}.tot{border-left:1.5px solid #212224;padding:0 0 6mm 5mm}.tot .l{font:600 6.8pt "Inter",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8a8b8d}.tot .v{font-size:28pt;font-weight:850;line-height:1.05;margin-top:1.5mm;color:#1F553B}.tot .x{font-size:8pt;color:#8a8b8d;margin-top:1mm}',
+'.tiles{display:grid;grid-template-columns:1fr 1fr;gap:3.5mm 5mm}.tiles .tp{font-size:22pt;font-weight:850;line-height:1;color:#1F553B}.tiles .tp.one{color:#212224}.tiles .tn{font-weight:700;font-size:9.5pt;margin-top:1mm}.tiles .ts{font-size:7.6pt;color:#8a8b8d}',
+'.chips{display:flex;flex-wrap:wrap;gap:1.8mm;margin-top:3.5mm}.chips span{font-size:8.6pt;padding:1mm 2.4mm;background:#EDEDED}.chips b{color:#1F553B;margin-left:.8mm}',
+'.pick{margin-top:4mm;padding-top:3mm;border-top:1px solid #ececec}.pick .l{font:600 6.8pt "Inter",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8a8b8d}.pick .b{font-size:12pt;margin-top:.8mm}',
+'.mk{display:grid;grid-template-columns:30mm 1fr 15mm;align-items:center;gap:2.5mm;font-size:9pt;padding:1.1mm 0}',
+'.mk .t{height:3.2mm;background:#ececec}.mk .t i{display:block;height:100%;background:#1F553B}.mk:first-child .t i{background:#F6B505}',
+'.mk .c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mk .c small{color:#8a8b8d;font-size:7.4pt;margin-left:1mm}',
+'.sg{display:grid;grid-template-columns:1fr 1fr;gap:6mm 9mm}',
+'.so .l{font:700 7.5pt "Inter",sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#55575a}',
+'.so .v{font-size:30pt;font-weight:850;line-height:1.05;margin-top:1.5mm}',
+'.so .g{font-weight:700;color:#1F553B;font-size:9.5pt;margin-top:.5mm;min-height:4mm}.so .x{font-size:8pt;color:#8a8b8d;margin-top:.5mm}',
+'.so svg{display:block;margin-top:3mm}',
+'.st{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #d7d7d7}',
+'.st>div{padding:3.5mm 3mm 3mm 0;border-bottom:1px solid #d7d7d7}.st .l{font:600 6.8pt "Inter",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#8a8b8d}',
+'.st .v{font-size:19pt;font-weight:800;margin-top:1mm}.st .g{font-weight:700;color:#1F553B;font-size:8.5pt}',
+'.note{font-size:7.6pt;color:#8a8b8d;margin-top:2mm}',
+'.ft{display:flex;justify-content:space-between;padding:5mm 14mm 7mm;font-size:7.4pt;color:#9a9b9d;letter-spacing:.04em}',
+'svg text{font-family:"Inter",Helvetica,Arial,sans-serif}'
+].join('');
+
+function renderPartnerV3_(F, prevF, week, P){
+  var T = F.title, artist = F.artist || '', wb = weekBounds_(week);
+  var snaps = (P && P.snaps) ? P.snaps.slice() : []; if (!P || !P.snaps) try { snaps = trackSnaps_(T).filter(function(s){ return repWeekIdx_(s.week) < repWeekIdx_(week); }); } catch (e) {}
+  var full = snaps.filter(function(s){ return s.f; }).map(function(s){ return { w: s.week, f: s.f }; }).concat([{ w: week, f: F }]), series = full.slice(-10);
+  var gain = function(k){ var c = F[k], p = prevF ? prevF[k] : null; return (c != null && p != null && c - p > 0) ? c - p : null; };
+  var plus = function(v, unit){ return v ? '+' + human_(v) + (unit ? ' ' + unit : '') : ''; };
+  var period = (P && P.title) || 'This week', than = P ? (P.than || ' in this period') : ' this week', inP = P ? (P.base ? ' ' + String(P.vs || 'in this period').replace(/^growth /, '') : ' since release') : ' this week';
+  var range = wb ? (dShort_(wb.start) + ' – ' + dLong_(wb.end)) : '';
+  var sub = (P && P.sub) ? P.sub : (week + ' · ' + range);
+  var logo = '<img src="data:image/png;base64,' + LOGO_B64 + '">';
+  var foot = function(n){ return '<div class="ft"><span>' + esc_(T) + (artist ? ' · ' + esc_(artist) : '') + ' · Roton Music</span><span>' + esc_(sub) + ' · __PN__</span></div>'; };
+  var bar = function(k){ return '<div class="bar">' + logo + '<span class="k">' + esc_(k) + '</span></div>'; };
+  var sh = function(h, s){ return '<div class="sh"><h2 class="D">' + h + '</h2>' + (s ? '<span>' + s + '</span>' : '') + '</div>'; };
+  var home = ctryKey_(HOME_MARKET);
+  var stations = (F.stations_c && F.stations_c.length) ? F.stations_c : (F.top_stations || []);
+  var countries = F.countries_on_air || (function(){ var o = {}; stations.forEach(function(s){ o[ctryKey_(s.country)] = 1; }); return Object.keys(o).length; })();
+  var prevCountries = prevF ? (prevF.countries_on_air || null) : null;
+  var newSt = ((P && P.newStations && P.kind !== 'week') ? P.newStations : stations.filter(function(s){ return s.isNew; }))
+    .slice().sort(function(a, b){ return (b.plays || 0) - (a.plays || 0); });
+  var newAbroad = newSt.filter(function(s){ return ctryKey_(s.country) !== home; });
+  var spotify = F.total_streams || 0;
+
+  /* ---- page 1: snapshot ---- */
+  var lead = [];
+  if (F.radio_plays != null){ var dp = gain('radio_plays'), ds = gain('radio_stations');
+    lead.push(esc_(T) + ' is on <b>' + fmtInt_(F.radio_stations) + ' radio stations in ' + countries + ' countries</b> with <b>' + human_(F.radio_plays) + ' plays</b>'
+      + ((dp || ds) ? ', ' + [dp ? fmtInt_(dp) + ' more plays' : '', ds ? ds + ' more stations' : ''].filter(Boolean).join(' and ') + than : '') + '.'); }
+  var soc = [['TikTok', F.tk_views], ['YouTube', F.yt_views], ['Instagram', F.ig_views]].sort(function(a, b){ return (b[1] || 0) - (a[1] || 0); })[0];
+  var tail = []; if (spotify) tail.push('<b>' + human_(spotify) + ' Spotify streams</b>'); if (soc[1]) tail.push('<b>' + human_(soc[1]) + ' ' + soc[0] + ' views</b>');
+  if (tail.length) lead.push('It has passed ' + tail.join(' and ') + '.');
+  var kp = [['Radio plays', F.radio_plays, gain('radio_plays')], ['Radio stations', F.radio_stations, gain('radio_stations')],
+            ['Countries on air', countries, (prevCountries && countries - prevCountries > 0) ? countries - prevCountries : null],
+            ['Spotify streams', spotify || null, gain('total_streams')], ['Playlists', F.playlists_cur, gain('playlists_cur')], [soc[0] + ' views', soc[1], gain(soc[0] === 'TikTok' ? 'tk_views' : soc[0] === 'YouTube' ? 'yt_views' : 'ig_views')]]
+    .filter(function(k){ return k[1] != null && k[1] !== 0; }).slice(0, 6);
+  // the week in short
+  var facts = [];
+  if (newSt.length) facts.push('<b>' + newSt.length + ' new station' + (newSt.length === 1 ? '' : 's') + '</b> on air' + inP + (newSt.length ? ', including ' + esc_(joinAnd_(newSt.slice(0, 2).map(function(s){ return s.station + ' (' + s.country + ')'; }))) : '') + '.');
+  var base = (P && P.base) ? P.base : (series.length >= 5 ? { week: series[series.length - 5].w, f: series[series.length - 5].f } : (series.length > 1 ? { week: series[0].w, f: series[0].f } : null));
+  var bm = {}; ((base && base.f && base.f.markets) || []).forEach(function(m){ bm[norm_(m[0])] = m[1]; });
+  var grow = (F.markets || []).filter(function(m){ var b = bm[norm_(m[0])]; return b && m[1] > b && norm_(m[0]) !== norm_(HOME_MARKET); }).map(function(m){ return [m[0], bm[norm_(m[0])], m[1]]; });
+  if (grow.length){ var g0 = grow.slice().sort(function(a, b){ return (b[2] - b[1]) - (a[2] - a[1]); })[0];
+    facts.push('Radio in <b>' + esc_(g0[0]) + '</b> is up from ' + fmtInt_(g0[1]) + ' to <b>' + fmtInt_(g0[2]) + ' plays</b> since ' + esc_(weekLbl_(base.week)) + (grow.length > 1 ? ', and growing in ' + esc_(joinAnd_(grow.filter(function(x){ return x !== g0; }).slice(0, 3).map(function(x){ return x[0]; }))) : '') + '.'); }
+  var gs = gain('total_streams'); if (spotify) facts.push('<b>' + human_(spotify) + ' Spotify streams</b>' + (gs ? ', ' + human_(gs) + ' of them' + inP : '') + (F.playlists_cur ? ', on <b>' + F.playlists_cur + ' playlists</b>' : '') + '.');
+  var pk = (F.shazam || []).map(function(r){ var nw = parseInt(cleanCell_(r.now).replace('#', ''), 10); return { n: String(r.name).replace(/\s*-\s*/, ' '), p: shazamPeak_(r), now: isNaN(nw) ? null : nw }; })
+    .filter(function(x){ return x.p != null && x.p <= 200; }).sort(function(a, b){ return (a.now == null) - (b.now == null) || (a.now || a.p) - (b.now || b.p); }).slice(0, 2);
+  if (pk.length) facts.push('On the <b>Shazam charts</b>: ' + joinAnd_(pk.map(function(x){ return (x.now != null ? '<b>#' + x.now + '</b> in ' + esc_(x.n) : esc_(x.n)) + ' (peak #' + x.p + ')'; })) + '.');
+  var gt = gain('tk_views'); if (gt && facts.length < 4) facts.push('<b>' + human_(gt) + ' new TikTok views</b>' + inP + (F.tk_vids ? ' across ' + fmtInt_(F.tk_vids) + ' creator videos' : '') + '.');
+  var tl = T.length, ts = tl > 30 ? 30 : tl > 22 ? 36 : tl > 14 ? 46 : 58;
+  var p1 = '<div class="dark cv">' + '<div class="top">' + logo + '<div class="k">Partner report<span>' + esc_(sub) + '</span></div></div>'
+    + (artist ? '<div class="artist">' + esc_(artist) + '</div>' : '') + '<div class="title D" style="font-size:' + ts + 'pt">' + esc_(T) + '</div>'
+    + '<div class="lead">' + lead.join(' ') + '</div>'
+    + '<div class="kp">' + kp.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? '+' + human_(k[2]) + ' ' + esc_(period.toLowerCase() === 'this week' ? 'this week' : '') : '') + '</div></div>'; }).join('') + '</div></div>'
+    + '<div class="body">'
+    + (facts.length ? '<div>' + sh(esc_(period) + ' in short', '') + '<div class="hl">' + facts.slice(0, 4).map(function(f, i){ return '<div><i class="D">0' + (i + 1) + '</i><span>' + f + '</span></div>'; }).join('') + '</div></div>' : '')
+    + '<div class="cols"><div>' + sh('Where it plays', 'share of radio plays') + shareTiles3_(F.markets || [], stations, F.radio_plays) + '</div>'
+    + '<div>' + sh('New on air', esc_(period.toLowerCase())) + (newSt.length ? newByMarket3_(newSt) : '<div class="m">No first plays in this period. Rotation keeps building on the stations already playing it.</div>') + '</div></div>'
+    + '</div>' + foot();
+
+  /* ---- page 2: radio ---- */
+  var p2 = null;
+  if (F.radio_plays != null){
+    var rs = series.filter(function(s){ return s.f.radio_plays != null; });
+    var rg = gains3_(full.filter(function(s){ return s.f.radio_plays != null; }), 'radio_plays');
+    var chart = rg.items.length >= 2 ? weeklyBlock3_('Radio plays', rg, F.radio_plays, 'Total to date', '<div class="x">on ' + fmtInt_(F.radio_stations) + ' stations</div>') : '';
+    var top = stations.slice().sort(function(a, b){ return b.plays - a.plays; }).slice(0, 12);
+    var air = []; try { airplayChartsFor_(T).forEach(function(c){ var p = parseInt(c.peak, 10); if (!isNaN(p) && p <= 200) air.push(c); }); } catch (e) {}
+    var NMAX = 16, nwA = newSt.slice(0, NMAX), nwB = newSt.slice(NMAX);
+    var where = function(s){ var l = String(s.location || '').replace(/^\d+ feeds · /, ''), c = l.split(' · ')[0]; return (c && c !== s.country) ? c : ''; };
+    p2 = bar('Radio') + '<div class="body">' + chart
+      + '<div>' + sh('New on air', newSt.length + ' station' + (newSt.length === 1 ? '' : 's') + ' · first play' + esc_(inP)) + (nwA.length ? '<table><thead><tr><th>Station</th><th>City</th><th>Market</th><th class="r">First play</th><th class="r">Plays</th></tr></thead><tbody>'
+        + nwA.map(function(s){ return '<tr><td class="w">' + T_star_(s) + esc_(s.station) + '</td><td class="m w">' + esc_(where(s)) + '</td><td class="nw">' + esc_(s.country) + '</td><td class="r m nw">' + esc_(s.first || '') + '</td><td class="r b">' + fmtInt_(s.plays) + '</td></tr>'; }).join('') + '</tbody></table>'
+        + (nwB.length ? '<div class="note">Also new: ' + esc_(nwB.map(function(s){ return s.station + ' (' + s.country + ')'; }).join(', ')) + '</div>' : '')
+        : '<div class="m">No first plays' + esc_(inP) + '. Rotation keeps building on the stations already playing it.</div>') + '</div>'
+      + '<div class="cols"><div>' + sh('Top stations', 'plays to date') + '<table><thead><tr><th>Station</th><th>Market</th><th class="r">Plays</th></tr></thead><tbody>'
+        + top.slice(0, newSt.length > 8 ? 8 : 10).map(function(s){ return '<tr><td class="w">' + T_star_(s) + esc_(s.station) + (s.isNew ? '<span class="new">NEW</span>' : '') + '</td><td class="m nw">' + esc_(s.country) + '</td><td class="r b">' + fmtInt_(s.plays) + '</td></tr>'; }).join('') + '</tbody></table><div class="note">★ priority station in its market</div></div>'
+      + '<div>' + (air.length ? sh('Airplay charts', 'Radiomonitor') + '<table><thead><tr><th>Market</th><th class="r">Now</th><th class="r">Peak</th><th class="r">Weeks</th></tr></thead><tbody>'
+        + air.sort(function(a, b){ return parseInt(a.peak, 10) - parseInt(b.peak, 10); }).slice(0, 6).map(function(c){ return '<tr><td>' + esc_(rmName_(c.market)) + '</td><td class="r m">' + esc_(/^\d+$/.test(String(c.current || '')) ? '#' + c.current : '—') + '</td><td class="r b">#' + esc_(c.peak) + '</td><td class="r m">' + esc_(c.weeks || '') + '</td></tr>'; }).join('') + '</tbody></table><div style="height:5mm"></div>' : '')
+        + (function(){ var pm = {}; ((prevF && prevF.markets) || []).forEach(function(m){ pm[norm_(m[0])] = m[1]; });
+            var g = (F.markets || []).map(function(m){ var b = pm[norm_(m[0])]; return [m[0], b != null ? m[1] - b : null, m[1]]; }).filter(function(x){ return x[1] > 0; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, air.length ? 5 : 9);
+            return g.length ? sh('Growing', 'plays gained' + esc_(inP)) + '<table><tbody>' + g.map(function(x){ return '<tr><td>' + esc_(x[0]) + '</td><td class="r gn">+' + fmtInt_(x[1]) + '</td><td class="r m">' + fmtInt_(x[2]) + ' total</td></tr>'; }).join('') + '</tbody></table>' : ''; })()
+        + '</div></div>'
+      + '</div>' + foot();
+  }
+
+  /* ---- page 3: streaming ---- */
+  var p3 = null, ss = full.filter(function(s){ return s.f.total_streams; });
+  if (spotify){
+    var pls = {}; (F.playlists || []).forEach(function(p){ var k = norm_(p.name); if (!pls[k] || p.followers > pls[k].followers) pls[k] = p; });
+    var pl = Object.keys(pls).map(function(k){ return pls[k]; }).sort(function(a, b){ return (b.followers || 0) - (a.followers || 0); });
+    var ed = pl.filter(function(p){ return /^spotify$/i.test(p.owner); }).length;
+    var stats = [['Spotify streams', spotify, gain('total_streams')], ['Streams per day', F.avg_day ? Math.round(F.avg_day) : null, null], ['Playlists now', F.playlists_cur, gain('playlists_cur')], ['Playlist reach', F.reach, gain('reach')]]
+      .filter(function(k){ return k[1]; });
+    p3 = bar('Streaming') + '<div class="body">'
+      + '<div class="st">' + stats.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? '+' + human_(k[2]) : '') + '</div></div>'; }).join('') + '</div>'
+      + (function(){ var g = gains3_(ss, 'total_streams'); return g.items.length >= 2 ? weeklyBlock3_('Spotify streams', g, spotify, 'Total to date', F.release_date ? '<div class="x">since ' + esc_(dLong_(ymdD_(F.release_date))) + '</div>' : '') : ''; })()
+      + (pl.length ? '<div>' + sh('On playlists', (F.playlists_cur || pl.length) + ' now · biggest by followers' + (ed ? ' · ★ Spotify editorial' : '')) + '<table><thead><tr><th>Playlist</th><th>Curator</th><th class="r">Position</th><th class="r">Followers</th></tr></thead><tbody>'
+        + pl.slice(0, 14).map(function(p){ return '<tr><td>' + (/^spotify$/i.test(p.owner) ? '<span class="star">★</span> ' : '') + esc_(p.name) + '</td><td class="m">' + esc_(p.owner || '') + '</td><td class="r m">' + esc_(cleanCell_(p.pos)) + '</td><td class="r b">' + human_(p.followers) + '</td></tr>'; }).join('') + '</tbody></table>'
+        + ((F.playlists_cur || pl.length) > Math.min(14, pl.length) ? '<div class="note">+' + ((F.playlists_cur || pl.length) - Math.min(14, pl.length)) + ' more playlists</div>' : '') + '</div>' : '')
+      + '</div>' + foot();
+  }
+
+  /* ---- page 4: social & Shazam ---- */
+  var SO = [['TikTok', 'tk_views', 'tk_likes', 'tk_vids', 'creator videos'], ['Instagram', 'ig_views', 'ig_likes', 'ig_vids', 'reels'], ['YouTube', 'yt_views', 'yt_likes', null, ''], ['YouTube Shorts', 'yt_sh_views', 'yt_sh_likes', null, '']]
+    .filter(function(o){ return F[o[1]]; });
+  var shz = (F.shazam || []).filter(function(r){ return shazamPeak_(r) != null; }).sort(function(a, b){ return shazamPeak_(a) - shazamPeak_(b); });
+  var p4 = null;
+  if (SO.length || shz.length){
+    p4 = bar('Social · Shazam') + '<div class="body">'
+      + (SO.length ? '<div>' + sh('Social', 'views to date · gained' + esc_(inP)) + '<div class="sg">' + SO.map(function(o){ var g = gain(o[1]), vals = series.map(function(s){ return s.f[o[1]]; }).filter(function(v){ return v; });
+          return '<div class="so"><div class="l">' + o[0] + '</div><div class="v D">' + human_(F[o[1]]) + '</div><div class="g">' + (g ? '+' + human_(g) + ' views' : '') + '</div>'
+            + '<div class="x">' + [F[o[2]] ? human_(F[o[2]]) + ' likes' : '', o[3] && F[o[3]] ? fmtInt_(F[o[3]]) + ' ' + o[4] : ''].filter(Boolean).join(' · ') + '</div>' + (vals.length >= 3 ? sparkSvg3_(vals) : '') + '</div>'; }).join('') + '</div></div>' : '')
+      + (shz.length ? '<div>' + sh('Shazam charts', 'position · days on chart') + '<table><thead><tr><th>Chart</th><th>Type</th><th class="r">Now</th><th class="r">Peak</th><th class="r">Days</th></tr></thead><tbody>'
+        + shz.slice(0, 10).map(function(r){ return '<tr><td>' + esc_(String(r.name).replace(/\s*-\s*/, ' · ')) + '</td><td class="m">' + esc_(r.type || '') + '</td><td class="r m">' + esc_(cleanCell_(r.now) || '—') + '</td><td class="r b">#' + shazamPeak_(r) + '</td><td class="r m">' + esc_(cleanCell_(r.days)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
+      + '</div>' + foot();
+  }
+  var pages = [p1, p2, p3, p4].filter(Boolean).map(function(h){ return '<section class="pg">' + h + '</section>'; });
+  var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc_(T) + ' · partner report</title>' + RPT_FONTS + '<style>' + P3_CSS + '</style></head><body>' + pages.join('') + '</body></html>';
+  return T_number_(html);
+}
+// gains between report snapshots, labelled by the weeks they cover (W44–47 when weeks were skipped);
+// more than 8 periods are grouped by month
+function gains3_(series, key){
+  var pts = series.filter(function(s){ return s.f[key] != null; }), items = [];
+  for (var i = 1; i < pts.length; i++){ var a = pts[i].f[key] - pts[i - 1].f[key]; if (a < 0) a = 0;
+    var b0 = weekBounds_(pts[i - 1].w), b1 = weekBounds_(pts[i].w); if (!b0 || !b1) continue;
+    var w0 = isoWeek_(new Date(b0.end.getTime() + 864e5)).week, w1 = isoWeek_(b1.start).week, nw = Math.max(1, Math.round((b1.end - b0.end) / (7 * 864e5)));
+    items.push({ l: w0 === w1 ? 'W' + w1 : 'W' + w0 + '–' + w1, sum: a, n: nw, end: b1.end }); }
+  var monthly = items.length > 8;
+  if (monthly){ var m = []; items.forEach(function(x){ var k = MON_[x.end.getUTCMonth()] + (x.end.getUTCFullYear() !== new Date().getUTCFullYear() ? ' ' + String(x.end.getUTCFullYear()).slice(2) : '');
+      if (m.length && m[m.length - 1].l === k){ m[m.length - 1].sum += x.sum; m[m.length - 1].n += x.n; } else m.push({ l: k, sum: x.sum, n: x.n, end: x.end }); });
+    items = m.slice(-8); }
+  items.forEach(function(x){ x.v = Math.round(x.sum / x.n); x.avg = x.n > 1; });
+  return { items: items, monthly: monthly, avg: items.some(function(x){ return x.avg; }) };
+}
+// a per-week column chart with the running total on the right
+function weeklyBlock3_(title, g, total, totalLabel, extra){
+  var note = g.monthly ? 'per week, averaged by month' : g.avg ? 'per week · skipped weeks shown as their average' : 'per week';
+  return '<div>' + '<div class="sh"><h2 class="D">' + title + '</h2><span>' + note + '</span></div>'
+    + '<div class="wk"><div>' + colsSvg3_(g.items) + '</div><div class="tot"><div class="l">' + totalLabel + '</div><div class="v D">' + human_(total) + '</div>' + (extra || '') + '</div></div></div>';
+}
+function colsSvg3_(d){
+  var W = 500, H = 180, top = 24, bot = 36, n = d.length, gap = 12, bw = Math.min(80, (W - gap * (n - 1)) / n), x0 = (W - (bw * n + gap * (n - 1))) / 2, mx = Math.max.apply(null, d.map(function(x){ return x.v; }).concat([1]));
+  var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + (H * 0.27).toFixed(0) + 'mm">';
+  d.forEach(function(x, i){ var h = Math.max(2, (H - top - bot) * x.v / mx), X = x0 + i * (bw + gap), Y = H - bot - h, last = i === n - 1;
+    out += '<rect x="' + X.toFixed(1) + '" y="' + Y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (last ? '#F6B505' : '#1F553B') + '"/>'
+      + '<text x="' + (X + bw / 2).toFixed(1) + '" y="' + (Y - 7).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="800" fill="#212224">' + human_(x.v) + '</text>'
+      + '<text x="' + (X + bw / 2).toFixed(1) + '" y="' + (H - 16) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#212224">' + esc_(x.l) + '</text>'
+      + (x.avg ? '<text x="' + (X + bw / 2).toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="8.5" fill="#8a8b8d">avg / week</text>' : ''); });
+  return out + '<line x1="0" x2="' + W + '" y1="' + (H - bot) + '" y2="' + (H - bot) + '" stroke="#212224" stroke-width="1.2"/></svg>';
+}
+// page 1: each market's share of all radio plays, as big numbers
+function shareTiles3_(markets, stations, total){
+  var n = {}; (stations || []).forEach(function(s){ var k = norm_(s.country); n[k] = (n[k] || 0) + 1; });
+  var tot = total || markets.reduce(function(a, m){ return a + m[1]; }, 0) || 1;
+  return '<div class="tiles">' + markets.slice(0, 4).map(function(m, i){ var c = n[norm_(m[0])];
+    return '<div><div class="tp D' + (i === 0 ? ' one' : '') + '">' + Math.max(1, Math.round(m[1] / tot * 100)) + '%</div><div class="tn">' + esc_(m[0]) + '</div><div class="ts">' + fmtInt_(m[1]) + ' plays' + (c ? ' · ' + c + ' st.' : '') + '</div></div>'; }).join('') + '</div>';
+}
+// page 1: how many new stations, and where
+function newByMarket3_(list){
+  var by = {}; list.forEach(function(s){ (by[s.country] = by[s.country] || []).push(s); });
+  var mk = Object.keys(by).sort(function(a, b){ return by[b].length - by[a].length || a.localeCompare(b); });
+  var best = list.slice().sort(function(a, b){ return stScore_(b) - stScore_(a); })[0];
+  return '<div class="big"><span class="n D">' + list.length + '</span><span class="t">new station' + (list.length === 1 ? '' : 's') + ' in ' + mk.length + ' market' + (mk.length === 1 ? '' : 's') + '</span></div>'
+    + '<div class="chips">' + mk.slice(0, 8).map(function(k){ return '<span>' + esc_(k) + ' <b>' + by[k].length + '</b></span>'; }).join('') + '</div>'
+    + (best ? '<div class="pick"><div class="l">Biggest new add</div><div class="b">' + T_star_(best) + esc_(best.station) + '</div><div class="m">' + esc_(best.country) + (best.first ? ' · since ' + esc_(best.first) : '') + ' · ' + fmtInt_(best.plays) + ' play' + (best.plays === 1 ? '' : 's') + '</div></div>' : '')
+    + '<div class="note">Every new station is listed on page 2</div>';
+}
+function sparkSvg3_(v){
+  var W = 300, H = 48, n = v.length, mx = Math.max.apply(null, v), mn = Math.min.apply(null, v);
+  var pts = v.map(function(x, i){ return (4 + i * (W - 8) / (n - 1)).toFixed(1) + ',' + (4 + (H - 8) * (1 - (x - mn) / (mx - mn || 1))).toFixed(1); });
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="15mm" preserveAspectRatio="none"><polyline points="' + pts.join(' ') + '" fill="none" stroke="#1F553B" stroke-width="2.5"/><circle cx="' + pts[n - 1].split(',')[0] + '" cy="' + pts[n - 1].split(',')[1] + '" r="4" fill="#F6B505"/></svg>';
+}
+
 /* =====================================================================================================
  * WEEKLY "NEW CONTACTS TO FIND" (all tracks of a week)
  *   ContactCand sheet: candidates per week+track (re-running a track replaces its rows)
@@ -1401,7 +1638,7 @@ function renderPartner(display, week, opt){
   var R = partnerPeriod_(display, week, opt); if (!R) return null;
   var F = clone_(R.cur.f); var song = songFor_(display); if (song){ F.artist = song.artist; F.title = song.name || F.title; }
   var ctx = contextFor_(display); rankStations_(F, ctx ? ctx.focus_territories : []);
-  return renderPartnerV2_(F, R.base ? clone_(R.base.f) : null, R.week, R.P);
+  return (opt && opt.v2 ? renderPartnerV2_ : renderPartnerV3_)(F, R.base ? clone_(R.base.f) : null, R.week, R.P ? Object.assign({ kind: R.kind }, R.P) : null);
 }
 function partnerFileName(display, week, opt){
   var s = songFor_(display), R = partnerPeriod_(display, week, opt), name = s ? s.name : display, w = R ? R.week : week;

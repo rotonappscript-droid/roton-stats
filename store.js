@@ -48,6 +48,8 @@ export class GitHubStore {
       }
     }
   }
+  // when the file at path was last committed (null if never)
+  async lastCommitAt(path){ const r = await this.api(`/commits?path=${encodeURIComponent(path)}&sha=${this.branch}&per_page=1`); if (!r) return null; const j = await r.json(); return j[0] ? j[0].commit.committer.date : null; }
   async dispatch(workflow, inputs = {}){ await this.api(`/actions/workflows/${workflow}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: this.branch, inputs }) }); }
   async lastRun(workflow){ const r = await this.api(`/actions/workflows/${workflow}/runs?per_page=1`, { cache: 'no-store' }); if (!r) return null; const j = await r.json(); return (j.workflow_runs || [])[0] || null; }
 }
@@ -58,6 +60,7 @@ export class DemoStore {
   async readText(p){ const v = this.files[p]; return v == null ? null : (typeof v === 'string' ? v : JSON.stringify(v)); }
   async readJSON(p){ const v = this.files[p]; return v == null ? null : (typeof v === 'string' ? JSON.parse(v) : JSON.parse(JSON.stringify(v))); }
   async readBlob(){ return null; }
+  async lastCommitAt(){ return null; }
   async list(p){ const pre = p.replace(/\/?$/, '/'); return Object.keys(this.files).filter(k => k.startsWith(pre)).map(k => ({ name: k.slice(pre.length), path: k, type: 'file' })); }
   async commit(files){ for (const f of files) this.files[f.path] = f.merge ? f.merge(await this.readText(f.path)) : f.text != null ? f.text : '(binary)'; await new Promise(r => setTimeout(r, 450)); return 'demo'; }
   async dispatch(){ await new Promise(r => setTimeout(r, 300)); }

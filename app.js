@@ -523,6 +523,7 @@ async function saveSongs(msg, id){
 
 /* ---- partner report sheet ---- */
 const PERIOD_TABS = [['week', 'This week'], ['month', 'Last 30 days'], ['year', 'Last 12 months'], ['release', 'Since release'], ['custom', 'Custom']];
+const PARTNER_DESIGN_SINCE = '2026-12-07T16:00:00Z';   // partner report v3: four pages, weekly charts
 async function partnerSheet(s, week){
   const today = new Date().toISOString().slice(0, 10), b = S.E.weekBounds(week);
   const st = S.view.partner || (S.view.partner = { period: 'week', from: s.releaseDate || '', to: b ? b.end.toISOString().slice(0, 10) : today });
@@ -559,13 +560,17 @@ async function partnerSheet(s, week){
     const file = fileOf(), path = `reports/${weekId(week)}/${file}.pdf`;
     dl.disabled = true; state.textContent = 'Fetching…';
     try {
-      let blob = await S.store.readBlob(path);
+      // a PDF rendered before the current partner report design is rendered again instead of served
+      const at = await S.store.lastCommitAt(path).catch(() => null);
+      let blob = at && at >= PARTNER_DESIGN_SINCE ? await S.store.readBlob(path) : null;
       if (blob){ save(blob, file); state.textContent = ''; dl.disabled = false; return; }
+      const asked = new Date(Date.now() - 10e3).toISOString();
       await S.store.dispatch('render-partner.yml', { week: weekId(week), song: s.id, period: st.period, from: st.period === 'custom' ? st.from : '', to: st.period === 'custom' ? st.to : '' });
       state.textContent = 'Rendering on GitHub, about a minute…'; let tries = 0;
       sc._poll = setInterval(async () => {
         if (++tries > 24){ clearInterval(sc._poll); state.textContent = 'Still rendering. Try Download again shortly.'; dl.disabled = false; return; }
-        blob = await S.store.readBlob(path).catch(() => null);
+        const at2 = await S.store.lastCommitAt(path).catch(() => null);   // wait for the new render, not the old file
+        blob = at2 && at2 >= asked ? await S.store.readBlob(path).catch(() => null) : null;
         if (blob){ clearInterval(sc._poll); save(blob, file); state.textContent = 'Downloaded'; dl.disabled = false; }
       }, 8000);
     } catch (e){ state.textContent = e.message; dl.disabled = false; }
