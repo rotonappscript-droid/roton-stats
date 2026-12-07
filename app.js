@@ -528,6 +528,7 @@ async function partnerSheet(s, week){
   const st = S.view.partner || (S.view.partner = { period: 'week', from: s.releaseDate || '', to: b ? b.end.toISOString().slice(0, 10) : today });
   const sc = document.createElement('div'); sc.className = 'scrim';
   sc.innerHTML = `<div class="sheet glass" role="dialog" aria-label="Partner report"><div class="sheet-h">
+      <select class="pill sm" id="pWeek" aria-label="Report week">${snaps(s).map(r => r.week).reverse().map(w => `<option ${w === week ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
       <div class="seg period" role="tablist" aria-label="Period">${PERIOD_TABS.map(([k, l]) => `<button data-p="${k}">${l}</button>`).join('')}</div>
       <span class="custom-range" id="cr"><input type="date" id="pFrom" aria-label="From"><span class="faint">→</span><input type="date" id="pTo" aria-label="To"></span>
       <span class="grow"></span><button class="btn sm" id="cl">Close</button></div>
@@ -550,6 +551,7 @@ async function partnerSheet(s, week){
     clearInterval(sc._poll);
   };
   sc.querySelectorAll('[data-p]').forEach(x => x.onclick = () => { st.period = x.dataset.p; draw(); });
+  $('#pWeek', sc).onchange = e => { week = e.target.value; const wb = S.E.weekBounds(week); if (wb && st.period !== 'custom') st.to = wb.end.toISOString().slice(0, 10); draw(); };
   fromI.onchange = () => { st.from = fromI.value; draw(); }; toI.onchange = () => { st.to = toI.value; draw(); };
   draw();
   const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.pdf'; a.click(); };
@@ -580,10 +582,19 @@ function artistHead(s){ const a = artistOf(s), i = byArtist(S.D.songs.filter(x =
   return a !== prev ? `<li class="ahead">${esc(a)}</li>` : ''; }
 
 /* ---------------- This week ---------------- */
+// The week being built: this week, or one already over (Monday and Tuesday default to last week, since the data
+// gathered then describes the week that just ended).
+function buildWeeks(){ const now = new Date(), out = []; for (let i = 0; i < 3; i++) out.push(S.E.weekLabelFor(new Date(now.getTime() - i * 7 * 864e5))); return out; }
+function buildWeekChoice(){ const W = buildWeeks(), d = new Date().getDay();
+  if (!W.includes(S.view.buildWeek)) S.view.buildWeek = (d === 1 || d === 2) ? W[1] : W[0]; return S.view.buildWeek; }
 async function viewWeek(){
-  const week = S.E.weekLabelFor(new Date()), id = weekId(week);
+  const week = buildWeekChoice(), id = weekId(week), W = buildWeeks(), b = S.E.weekBounds(week), past = week !== W[0];
+  const span = b ? `${b.start.getUTCDate()} ${b.start.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} – ${b.end.getUTCDate()} ${b.end.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : '';
   const active = byArtist(S.D.songs.filter(s => !s.archived));
-  app().innerHTML = `<section class="head"><div><div class="eyebrow">Weekly update</div><h1 class="h1">${esc(week)}</h1></div></section><div id="wk">Loading…</div>`;
+  app().innerHTML = `<section class="head"><div><div class="eyebrow">Weekly update</div>
+    <div class="row" style="gap:10px;align-items:center"><select class="pill h1sel" id="selBuild" aria-label="Week to build">${W.map((w, i) => `<option value="${esc(w)}" ${w === week ? 'selected' : ''}>${esc(w)}${i === 0 ? ' · this week' : i === 1 ? ' · last week' : ''}</option>`).join('')}</select>
+    <span class="note mono">${esc(span)} · ${past ? 'new stations = first play inside these 7 days; later stations and streams are left out' : 'new stations = first play in the last 7 days'}</span></div></div></section><div id="wk">Loading…</div>`;
+  $('#selBuild').onchange = e => { S.view.buildWeek = e.target.value; viewWeek(); };
   const meta = await S.store.readJSON(`songstats/${id}/_meta.json`).catch(() => null);
   const built = new Set(Object.entries(S.D.history).filter(([, l]) => l.some(r => r.week === week)).map(([k]) => k));
   const { bySong, unmatched } = matchTimelines(S.E, S.inbox.timelines);
@@ -613,7 +624,8 @@ async function viewWeek(){
       ${rm.listed.length ? `<p class="note">In the file but with no chart position this week: ${esc(rm.listed.join(', '))}</p>` : ''}` : '<p class="note">Optional · positions carry over</p>'}</div>
   </section>
   <section class="buildbar glass"><div class="grow"><b>Build ${esc(week)}</b><div class="note mono">${ready.length}/${active.length} ready${built.size ? ` · ${built.size} built (rebuild replaces)` : ''} · partner PDFs follow</div><div class="progress"><i id="prog"></i></div></div>
-    <button class="btn primary" id="btnBuild" ${ready.length ? '' : 'disabled'}>Build week</button></section>`;
+    ${built.size ? `<button class="btn" id="btnUnbuild" title="Removes ${esc(week)} from every track">Remove ${esc(wk(week))}</button>` : ''}
+    <button class="btn primary" id="btnBuild" ${ready.length ? '' : 'disabled'}>Build ${esc(wk(week))}</button></section>`;
   bindDrop('dropS4A', 'fileS4A', async files => { for (const f of files) S.inbox.timelines.push({ name: f.name, text: await f.text() }); viewWeek(); });
   bindDrop('dropRM', 'fileRM', async files => { const f = files[0]; S.inbox.rm = { name: f.name, text: /\.xlsx?$/i.test(f.name) ? await xlsxToCsv(f) : await f.text() }; viewWeek(); });
   bindDrop('dropZip', 'fileZip', async files => {
@@ -625,6 +637,13 @@ async function viewWeek(){
     viewWeek(); });
   if ($('#syncNow')) $('#syncNow').onclick = async () => { await S.store.dispatch('songstats-sync.yml', { week: id }); toast(S.store.mode === 'demo' ? 'Preview: nothing to sync' : 'Songstats sync started. About 2 minutes.'); };
   $('#btnBuild').onclick = () => runBuild(week, ready);
+  const ub = $('#btnUnbuild'); if (ub) ub.onclick = async () => {
+    if (ub.dataset.sure !== '1'){ ub.dataset.sure = '1'; ub.textContent = `Click again to remove ${wk(week)}`; setTimeout(() => { if (ub.isConnected){ ub.dataset.sure = ''; ub.textContent = `Remove ${wk(week)}`; } }, 4000); return; }
+    ub.disabled = true; ub.textContent = 'Removing…';
+    const drop = h => { for (const k of Object.keys(h)) h[k] = h[k].filter(r => r.week !== week); return h; };
+    try { await S.store.commit([{ path: DATA.history, merge: remote => JSON.stringify(drop(remote ? JSON.parse(remote) : S.D.history), null, 1) }], `Remove ${week}`);
+      drop(S.D.history); engine(); toast(`${week} removed`); viewWeek(); }
+    catch (e){ toast('Could not remove: ' + e.message, 6000); ub.disabled = false; ub.textContent = `Remove ${wk(week)}`; } };
 }
 function bindDrop(zoneId, inputId, cb){
   const z = $('#' + zoneId), inp = $('#' + inputId);

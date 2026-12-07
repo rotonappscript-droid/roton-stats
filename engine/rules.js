@@ -132,7 +132,7 @@ function streamStats_(text){
   for (var i=1;i<rows.length;i++){
     var d = String(rows[i][0]||'').trim();
     var v = parseInt(String(rows[i][1]||'').trim(),10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(v)) data.push([d, v]);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(v) && !(CUT_ && new Date(d + 'T00:00:00Z') > CUT_)) data.push([d, v]);
   }
   if (!data.length) return {};
   data.sort(function(a,b){ return a[0]<b[0]?-1:1; });
@@ -200,12 +200,13 @@ function computeFacts_(display, tl, sections, radiomonText){
   if (rr && rr.length > 1){
     F.has_radio = true;
     var h = rr[0], ip=colIndex_(h,'Plays'), ic=colIndex_(h,'Country'), ist=colIndex_(h,'Station'), ifp=colIndex_(h,'First Play'), icity=colIndex_(h,'City');
-    var plays=0, mk={}, stations=0, newAdds=0, cut=todayUTC_();  // FIX: anchor "new adds" to today, not the (lagging) streams as_of
+    var plays=0, mk={}, stations=0, newAdds=0, cut=cutDay_();  // FIX: anchor "new adds" to today, not the (lagging) streams as_of
     for (var i=1;i<rr.length;i++){
       var p = parseInt(String(rr[i][ip]||'').replace(/,/g,''),10) || 0;
+      var fp0 = CUT_ ? parseDate_(rr[i][ifp]) : null; if (fp0 && fp0 > cut) continue;   // not on air yet in the week being built
       plays += p; stations++;
       var ctry = String(rr[i][ic]||'').trim() || 'Unknown'; mk[ctry]=(mk[ctry]||0)+p;
-      var fp = parseDate_(rr[i][ifp]); if (fp && (cut-fp)/86400000 <= 7 && (cut-fp)>=0) newAdds++;
+      var fp = parseDate_(rr[i][ifp]); if (fp && (cut-fp)/86400000 <= WIN_ && (cut-fp)>=0) newAdds++;
     }
     F.radio_plays = plays; F.radio_stations = stations; F.new_adds = newAdds;
     F.markets = Object.keys(mk).map(function(k){return [k,mk[k]];}).filter(function(x){return x[1]>0 && x[0]!=='Unknown';}).sort(function(a,b){return b[1]-a[1];}).slice(0,10);
@@ -248,6 +249,11 @@ function parseDate_(s){
 }
 // Report run date at UTC midnight — anchor for the "last 7 days" radio window.
 function todayUTC_(){ var n=new Date(); return new Date(Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate())); }
+// Building a week that is already over (e.g. W49 on the Monday of W50): the radio "new this week" window is that week's
+// Monday-Sunday, stations whose first play came after it are left out, and the Spotify timeline stops on its Sunday.
+// Building the current week keeps the rolling "last 7 days from today" window.
+var CUT_ = null, WIN_ = 7;
+function cutDay_(){ return CUT_ || todayUTC_(); }
 
 /* ---------- STAGE-1 TEST: print facts for every track ---------- */
 var T_STREAM = 5, T_REACH = 10, T_RADIO = 12, T_SHAZAM = 10, COOLING = 15;
@@ -359,7 +365,7 @@ function cityOf_(loc, country){ var l=String(loc||''), i=l.lastIndexOf(' · '); 
 function rankStations_(F, focusTerr){
   var map=importantMap_();
   if (F.all_stations && F.all_stations.length){
-    var g={}, winStart=(F.radio_cut||todayUTC_().getTime())-7*864e5;
+    var g={}, winStart=(F.radio_cut||cutDay_().getTime())-WIN_*864e5;
     F.all_stations.forEach(function(s){ var e=registryMatch_(s.station,s.country,map), city=cityOf_(s.location,s.country);
       var key=ctryKey_(s.country)+'|'+(e?('R:'+nk_(e.n)):('A:'+autoKey_(s.station,city)));
       var c=g[key]; if(!c){ c=g[key]={station:e?e.n:s.station, country:s.country, tier:e?e.tier:0, rated:!!e, plays:0, feeds:0, cities:{}, fp:null, top:-1, rawNames:{}}; }
@@ -427,7 +433,7 @@ function buildFullFacts_(display, tl, sections, radiomon){
   var rr = sec('Radiostats Radio');
   if (rr && rr.length>1){
     var h=rr[0], ip=colIndex_(h,'Plays'), ist=colIndex_(h,'Station'), ic=colIndex_(h,'Country'), icity=colIndex_(h,'City'), ifp=colIndex_(h,'First Play');
-    var cut=todayUTC_(), arr=[]; F.radio_cut=cut.getTime();  // FIX: "new radios this week" = last 7 days from today, not from the lagging streams as_of
+    var cut=cutDay_(), arr=[]; F.radio_cut=cut.getTime(); F.radio_window=WIN_;  // FIX: "new radios this week" = last 7 days from today, not from the lagging streams as_of
     F.weeks_since_release = _rel ? Math.max(0,(cut-_rel)/(7*864e5)) : null;
     for (var i=1;i<rr.length;i++){
       var p=parseInt(String(rr[i][ip]||'').replace(/,/g,''),10)||0;
@@ -435,7 +441,8 @@ function buildFullFacts_(display, tl, sections, radiomon){
       var loc=((rr[i][icity]?String(rr[i][icity]).trim()+' · ':'')+ctry).replace(/^ · | · $/,'');
       var rec={plays:p, station:String(rr[i][ist]||''), location:loc, country:ctry};
       var fp=parseDate_(rr[i][ifp]); rec.fp=fp?fp.getTime():null;
-      if (fp && (cut-fp)/86400000<=7 && (cut-fp)>=0){ rec.first=Utilities.formatDate(fp,'GMT','dd MMM'); F.new_r.push({plays:p,station:rec.station,location:loc,country:ctry,first:rec.first}); }
+      if (CUT_ && fp && fp > cut) continue;                                   // not on air yet in the week being built
+      if (fp && (cut-fp)/86400000<=WIN_ && (cut-fp)>=0){ rec.first=Utilities.formatDate(fp,'GMT','dd MMM'); F.new_r.push({plays:p,station:rec.station,location:loc,country:ctry,first:rec.first}); }
       arr.push(rec);
     }
     arr.sort(function(a,b){return b.plays-a.plays;}); F.all_stations=arr; F.top_stations=arr.slice(0,14);
@@ -1293,6 +1300,11 @@ function clone_(x){ return x == null ? x : JSON.parse(JSON.stringify(x)); }
 
 // One track, one week: exactly the per-track body of the legacy runWeekly_, minus rendering.
 function buildTrackWeek(o){
+  var wb = weekBounds_(o.week), past = !!(wb && wb.end < todayUTC_());
+  CUT_ = past ? wb.end : null; WIN_ = past ? 6 : 7;
+  try { return buildTrackWeekAt_(o); } finally { CUT_ = null; WIN_ = 7; }
+}
+function buildTrackWeekAt_(o){
   var display = o.display, week = o.week;
   var F = buildFullFacts_(display, o.timeline || null, o.sections || null, o.radiomon || null);
   var song = songFor_(display); if (song){ F.artist = song.artist || ''; F.song_id = song.id; F.title = song.name || F.title; }

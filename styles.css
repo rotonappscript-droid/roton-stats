@@ -336,3 +336,5 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--fg)}
 .stbar{gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .stbar .search{max-width:220px}
 .stbar .toggle{padding:6px 12px;font-size:12px}
+
+.h1sel{font:750 clamp(20px,2.6vw,28px)/1.2 var(--display);padding:6px 34px 6px 14px;margin-top:6px}
