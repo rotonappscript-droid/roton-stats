@@ -1166,7 +1166,21 @@ function renderPartnerV3_(F, prevF, week, P){
   var T = F.title, artist = F.artist || '', wb = weekBounds_(week);
   var snaps = (P && P.snaps) ? P.snaps.slice() : []; if (!P || !P.snaps) try { snaps = trackSnaps_(T).filter(function(s){ return repWeekIdx_(s.week) < repWeekIdx_(week); }); } catch (e) {}
   var full = snaps.filter(function(s){ return s.f; }).map(function(s){ return { w: s.week, f: s.f }; }).concat([{ w: week, f: F }]), series = full.slice(-10);
-  var gain = function(k){ var c = F[k], p = prevF ? prevF[k] : null; return (c != null && p != null && c - p > 0) ? c - p : null; };
+  // Last 7 days: new stations, new countries and Spotify streams are exact 7-day numbers (first-play dates, the daily
+  // Spotify timeline). Everything else only exists per report, so the change since the previous report is scaled to 7 days
+  // and marked as an estimate (≈) when the two reports are not exactly 7 days apart.
+  var D7 = !!(P && P.kind === 'days7'), gap = D7 && P.prevDate && P.to ? Math.max(1, Math.round((P.to - P.prevDate) / 864e5)) : null;
+  var exact7 = function(k){ if (!D7) return undefined;
+    if (k === 'radio_stations') return newSt.length || null;
+    if (k === 'countries'){ var first = {}; stations.forEach(function(s){ var fd = firstPlayDate_(s.first, week), c = ctryKey_(s.country); if (fd && (!first[c] || fd < first[c])) first[c] = fd; });
+      return Object.keys(first).filter(function(c){ return first[c] >= P.from; }).length || null; }
+    if (k === 'total_streams' && F.last7) return F.last7;
+    return undefined; };
+  var rawGain = function(k){ if (k === 'countries') return (prevCountries && countries - prevCountries > 0) ? countries - prevCountries : null;
+    var c = F[k], p = prevF ? prevF[k] : null; return (c != null && p != null && c - p > 0) ? c - p : null; };
+  var gain = function(k){ var x = exact7(k); if (x !== undefined) return x; var g = rawGain(k); return (g && D7 && gap && gap !== 7) ? Math.max(1, Math.round(g * 7 / gap)) : g; };
+  var isEst = function(k){ return D7 && gap !== 7 && exact7(k) === undefined; };
+  var approx = function(k){ return isEst(k) ? '≈ ' : ''; };
   var plus = function(v, unit){ return v ? '+' + human_(v) + (unit ? ' ' + unit : '') : ''; };
   var period = (P && P.title) || 'This week', than = P ? (P.than || ' in this period') : ' this week', inP = P ? (P.base ? ' ' + String(P.vs || 'in this period').replace(/^growth /, '') : ' since release') : ' this week', newP = (!P || P.kind === 'days7') ? (P ? ' in the last 7 days' : ' this week') : inP;
   var dd = dataDate_(F, week), range = wb ? ((dd < wb.end ? dShort_(new Date(dd.getTime() - 6 * 864e5)) + ' – ' + dLong_(dd) : dShort_(wb.start) + ' – ' + dLong_(wb.end))) : '';
@@ -1188,13 +1202,14 @@ function renderPartnerV3_(F, prevF, week, P){
   var lead = [];
   if (F.radio_plays != null){ var dp = gain('radio_plays'), ds = gain('radio_stations');
     lead.push(esc_(T) + ' is on <b>' + fmtInt_(F.radio_stations) + ' radio stations in ' + countries + ' countries</b> with <b>' + human_(F.radio_plays) + ' plays</b>'
-      + ((dp || ds) ? ', ' + [dp ? fmtInt_(dp) + ' more plays' : '', ds ? ds + ' more stations' : ''].filter(Boolean).join(' and ') + than : '') + '.'); }
+      + ((dp || ds) ? ', ' + [dp ? (isEst('radio_plays') ? 'about ' : '') + fmtInt_(dp) + ' more plays' : '', ds ? ds + ' more stations' : ''].filter(Boolean).join(' and ') + than : '') + '.'); }
   var soc = [['TikTok', F.tk_views], ['YouTube', F.yt_views], ['Instagram', F.ig_views]].sort(function(a, b){ return (b[1] || 0) - (a[1] || 0); })[0];
   var tail = []; if (spotify) tail.push('<b>' + human_(spotify) + ' Spotify streams</b>'); if (soc[1]) tail.push('<b>' + human_(soc[1]) + ' ' + soc[0] + ' views</b>');
   if (tail.length) lead.push('It has passed ' + tail.join(' and ') + '.');
-  var kp = [['Radio plays', F.radio_plays, gain('radio_plays')], ['Radio stations', F.radio_stations, gain('radio_stations')],
-            ['Countries on air', countries, (prevCountries && countries - prevCountries > 0) ? countries - prevCountries : null],
-            ['Spotify streams', spotify || null, gain('total_streams')], ['Playlists', F.playlists_cur, gain('playlists_cur')], [soc[0] + ' views', soc[1], gain(soc[0] === 'TikTok' ? 'tk_views' : soc[0] === 'YouTube' ? 'yt_views' : 'ig_views')]]
+  var socK = soc[0] === 'TikTok' ? 'tk_views' : soc[0] === 'YouTube' ? 'yt_views' : 'ig_views';
+  var kp = [['Radio plays', F.radio_plays, gain('radio_plays'), approx('radio_plays')], ['Radio stations', F.radio_stations, gain('radio_stations'), approx('radio_stations')],
+            ['Countries on air', countries, gain('countries'), approx('countries')],
+            ['Spotify streams', spotify || null, gain('total_streams'), approx('total_streams')], ['Playlists', F.playlists_cur, gain('playlists_cur'), approx('playlists_cur')], [soc[0] + ' views', soc[1], gain(socK), approx(socK)]]
     .filter(function(k){ return k[1] != null && k[1] !== 0; }).slice(0, 6);
   // the week in short
   var facts = [];
@@ -1204,16 +1219,16 @@ function renderPartnerV3_(F, prevF, week, P){
   var grow = (F.markets || []).filter(function(m){ var b = bm[norm_(m[0])]; return b && m[1] > b && norm_(m[0]) !== norm_(HOME_MARKET); }).map(function(m){ return [m[0], bm[norm_(m[0])], m[1]]; });
   if (grow.length){ var g0 = grow.slice().sort(function(a, b){ return (b[2] - b[1]) - (a[2] - a[1]); })[0];
     facts.push('Radio in <b>' + esc_(g0[0]) + '</b> is up from ' + fmtInt_(g0[1]) + ' to <b>' + fmtInt_(g0[2]) + ' plays</b> since ' + esc_(weekLbl_(base.week)) + (grow.length > 1 ? ', and growing in ' + esc_(joinAnd_(grow.filter(function(x){ return x !== g0; }).slice(0, 3).map(function(x){ return x[0]; }))) : '') + '.'); }
-  var gs = gain('total_streams'); if (spotify) facts.push('<b>' + human_(spotify) + ' Spotify streams</b>' + (gs ? ', ' + human_(gs) + ' of them' + inP : '') + (F.playlists_cur ? ', on <b>' + F.playlists_cur + ' playlists</b>' : '') + '.');
+  var gs = gain('total_streams'); if (spotify) facts.push('<b>' + human_(spotify) + ' Spotify streams</b>' + (gs ? ', ' + (isEst('total_streams') ? 'about ' : '') + human_(gs) + ' of them' + inP : '') + (F.playlists_cur ? ', on <b>' + F.playlists_cur + ' playlists</b>' : '') + '.');
   var pk = (F.shazam || []).map(function(r){ var nw = parseInt(cleanCell_(r.now).replace('#', ''), 10); return { n: String(r.name).replace(/\s*-\s*/, ' '), p: shazamPeak_(r), now: isNaN(nw) ? null : nw }; })
     .filter(function(x){ return x.p != null && x.p <= 200; }).sort(function(a, b){ return (a.now == null) - (b.now == null) || (a.now || a.p) - (b.now || b.p); }).slice(0, 2);
   if (pk.length) facts.push('On the <b>Shazam charts</b>: ' + joinAnd_(pk.map(function(x){ return (x.now != null ? '<b>#' + x.now + '</b> in ' + esc_(x.n) : esc_(x.n)) + ' (peak #' + x.p + ')'; })) + '.');
-  var gt = gain('tk_views'); if (gt && facts.length < 4) facts.push('<b>' + human_(gt) + ' new TikTok views</b>' + inP + (F.tk_vids ? ' across ' + fmtInt_(F.tk_vids) + ' creator videos' : '') + '.');
+  var gt = gain('tk_views'); if (gt && facts.length < 4) facts.push('<b>' + (isEst('tk_views') ? 'about ' : '') + human_(gt) + ' new TikTok views</b>' + inP + (F.tk_vids ? ' across ' + fmtInt_(F.tk_vids) + ' creator videos' : '') + '.');
   var tl = T.length, ts = tl > 30 ? 30 : tl > 22 ? 36 : tl > 14 ? 46 : 58;
   var p1 = '<div class="dark cv">' + '<div class="top">' + logo + '<div class="k">Partner report<span>' + esc_(sub) + '</span></div></div>'
     + (artist ? '<div class="artist">' + esc_(artist) + '</div>' : '') + '<div class="title D" style="font-size:' + ts + 'pt">' + esc_(T) + '</div>'
     + '<div class="lead">' + lead.join(' ') + '</div>'
-    + '<div class="kp">' + kp.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? '+' + human_(k[2]) + ' ' + esc_(!P ? 'this week' : P.kind === 'days7' ? inP.trim() : '') : '') + '</div></div>'; }).join('') + '</div></div>'
+    + '<div class="kp">' + kp.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? k[3] + '+' + human_(k[2]) + ' ' + esc_(!P ? 'this week' : D7 ? 'last 7 days' : '') : '') + '</div></div>'; }).join('') + '</div></div>'
     + '<div class="body">'
     + (facts.length ? '<div>' + sh(esc_(period) + ' in short', '') + '<div class="hl">' + facts.slice(0, 4).map(function(f, i){ return '<div><i class="D">0' + (i + 1) + '</i><span>' + f + '</span></div>'; }).join('') + '</div></div>' : '')
     + '<div class="cols"><div>' + sh('Where it plays', 'share of radio plays') + shareTiles3_(F.markets || [], stations, F.radio_plays) + '</div>'
@@ -1240,8 +1255,8 @@ function renderPartnerV3_(F, prevF, week, P){
       + '<div>' + (air.length ? sh('Airplay charts', 'Radiomonitor') + '<table><thead><tr><th>Market</th><th class="r">Now</th><th class="r">Peak</th><th class="r">Weeks</th></tr></thead><tbody>'
         + air.sort(function(a, b){ return parseInt(a.peak, 10) - parseInt(b.peak, 10); }).slice(0, 6).map(function(c){ return '<tr><td>' + esc_(rmName_(c.market)) + '</td><td class="r m">' + esc_(/^\d+$/.test(String(c.current || '')) ? '#' + c.current : '—') + '</td><td class="r b">#' + esc_(c.peak) + '</td><td class="r m">' + esc_(c.weeks || '') + '</td></tr>'; }).join('') + '</tbody></table><div style="height:5mm"></div>' : '')
         + (function(){ var pm = {}; ((prevF && prevF.markets) || []).forEach(function(m){ pm[norm_(m[0])] = m[1]; });
-            var g = (F.markets || []).map(function(m){ var b = pm[norm_(m[0])]; return [m[0], b != null ? m[1] - b : null, m[1]]; }).filter(function(x){ return x[1] > 0; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, air.length ? 5 : 9);
-            return g.length ? sh('Growing', 'plays gained' + esc_(inP)) + '<table><tbody>' + g.map(function(x){ return '<tr><td>' + esc_(x[0]) + '</td><td class="r gn">+' + fmtInt_(x[1]) + '</td><td class="r m">' + fmtInt_(x[2]) + ' total</td></tr>'; }).join('') + '</tbody></table>' : ''; })()
+            var g = (F.markets || []).map(function(m){ var b = pm[norm_(m[0])], d = b != null ? m[1] - b : null; if (d > 0 && D7 && gap && gap !== 7) d = Math.max(1, Math.round(d * 7 / gap)); return [m[0], d, m[1]]; }).filter(function(x){ return x[1] > 0; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, air.length ? 5 : 9);
+            return g.length ? sh('Growing', 'plays gained' + esc_(inP) + (D7 && gap !== 7 ? ' · estimated' : '')) + '<table><tbody>' + g.map(function(x){ return '<tr><td>' + esc_(x[0]) + '</td><td class="r gn">+' + fmtInt_(x[1]) + '</td><td class="r m">' + fmtInt_(x[2]) + ' total</td></tr>'; }).join('') + '</tbody></table>' : ''; })()
         + '</div></div>'
       + '</div>' + foot();
   }
@@ -1252,10 +1267,10 @@ function renderPartnerV3_(F, prevF, week, P){
     var pls = {}; (F.playlists || []).forEach(function(p){ var k = norm_(p.name); if (!pls[k] || p.followers > pls[k].followers) pls[k] = p; });
     var pl = Object.keys(pls).map(function(k){ return pls[k]; }).sort(function(a, b){ return (b.followers || 0) - (a.followers || 0); });
     var ed = pl.filter(function(p){ return /^spotify$/i.test(p.owner); }).length;
-    var stats = [['Spotify streams', spotify, gain('total_streams')], ['Streams per day', F.avg_day ? Math.round(F.avg_day) : null, null], ['Playlists now', F.playlists_cur, gain('playlists_cur')], ['Playlist reach', F.reach, gain('reach')]]
+    var stats = [['Spotify streams', spotify, gain('total_streams'), approx('total_streams')], ['Streams per day', F.avg_day ? Math.round(F.avg_day) : null, null, ''], ['Playlists now', F.playlists_cur, gain('playlists_cur'), approx('playlists_cur')], ['Playlist reach', F.reach, gain('reach'), approx('reach')]]
       .filter(function(k){ return k[1]; });
     p3 = bar('Streaming') + '<div class="body">'
-      + '<div class="st">' + stats.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? '+' + human_(k[2]) : '') + '</div></div>'; }).join('') + '</div>'
+      + '<div class="st">' + stats.map(function(k){ return '<div><div class="l">' + esc_(k[0]) + '</div><div class="v D">' + human_(k[1]) + '</div><div class="g">' + (k[2] ? k[3] + '+' + human_(k[2]) + (D7 ? ' last 7 days' : '') : '') + '</div></div>'; }).join('') + '</div>'
       + (function(){ var g = gains3_(ss, 'total_streams'); return g.items.length >= 2 ? weeklyBlock3_('Spotify streams', g, spotify, 'Total to date', F.release_date ? '<div class="x">since ' + esc_(dLong_(ymdD_(F.release_date))) + '</div>' : '') : ''; })()
       + (pl.length ? '<div>' + sh('On playlists', (F.playlists_cur || pl.length) + ' now · biggest by followers' + (ed ? ' · ★ Spotify editorial' : '')) + '<table><thead><tr><th>Playlist</th><th>Curator</th><th class="r">Position</th><th class="r">Followers</th></tr></thead><tbody>'
         + pl.slice(0, 14).map(function(p){ return '<tr><td>' + (/^spotify$/i.test(p.owner) ? '<span class="star">★</span> ' : '') + esc_(p.name) + '</td><td class="m">' + esc_(p.owner || '') + '</td><td class="r m">' + esc_(cleanCell_(p.pos)) + '</td><td class="r b">' + human_(p.followers) + '</td></tr>'; }).join('') + '</tbody></table>'
@@ -1270,8 +1285,8 @@ function renderPartnerV3_(F, prevF, week, P){
   var p4 = null;
   if (SO.length || shz.length){
     p4 = bar('Social · Shazam') + '<div class="body">'
-      + (SO.length ? '<div>' + sh('Social', 'views to date · gained' + esc_(inP)) + '<div class="sg">' + SO.map(function(o){ var g = gain(o[1]), vals = series.map(function(s){ return s.f[o[1]]; }).filter(function(v){ return v; });
-          return '<div class="so"><div class="l">' + o[0] + '</div><div class="v D">' + human_(F[o[1]]) + '</div><div class="g">' + (g ? '+' + human_(g) + ' views' : '') + '</div>'
+      + (SO.length ? '<div>' + sh('Social', 'views to date · gained' + esc_(inP) + (D7 && gap !== 7 ? ' · ≈ estimated' : '')) + '<div class="sg">' + SO.map(function(o){ var g = gain(o[1]), vals = series.map(function(s){ return s.f[o[1]]; }).filter(function(v){ return v; });
+          return '<div class="so"><div class="l">' + o[0] + '</div><div class="v D">' + human_(F[o[1]]) + '</div><div class="g">' + (g ? approx(o[1]) + '+' + human_(g) + ' views' : '') + '</div>'
             + '<div class="x">' + [F[o[2]] ? human_(F[o[2]]) + ' likes' : '', o[3] && F[o[3]] ? fmtInt_(F[o[3]]) + ' ' + o[4] : ''].filter(Boolean).join(' · ') + '</div>' + (vals.length >= 3 ? sparkSvg3_(vals) : '') + '</div>'; }).join('') + '</div></div>' : '')
       + (shz.length ? '<div>' + sh('Shazam charts', 'position · days on chart') + '<table><thead><tr><th>Chart</th><th>Type</th><th class="r">Now</th><th class="r">Peak</th><th class="r">Days</th></tr></thead><tbody>'
         + shz.slice(0, 10).map(function(r){ return '<tr><td>' + esc_(String(r.name).replace(/\s*-\s*/, ' · ')) + '</td><td class="m">' + esc_(r.type || '') + '</td><td class="r m">' + esc_(cleanCell_(r.now) || '—') + '</td><td class="r b">#' + shazamPeak_(r) + '</td><td class="r m">' + esc_(cleanCell_(r.days)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
@@ -1619,7 +1634,7 @@ function partnerPeriod_(display, week, opt){
   if (kind === 'week'){ var pv = loadPrevSnap_(display, endW); return { kind: kind, week: endW, cur: cur, base: pv, P: null, label: PERIODS_.week }; }
   if (kind === 'days7'){ var pb = loadPrevSnap_(display, endW), dd = dataDate_(cur.f, endW), d0 = new Date(dd.getTime() - 6 * 864e5), pd = pb ? dataDate_(pb.f, pb.week) : null;
     return { kind: kind, week: endW, cur: cur, base: pb, from: d0, to: dd, label: PERIODS_.days7,
-      P: { title: PERIODS_.days7, vs: pd ? 'growth since ' + dShort_(pd) : 'totals since release', than: pd ? ' since ' + dShort_(pd) : '', sub: dShort_(d0) + ' – ' + dLong_(dd) + ' · Roton Music',
+      P: { title: PERIODS_.days7, vs: 'growth in the last 7 days', than: ' in the last 7 days', to: dd, prevDate: pd, sub: dShort_(d0) + ' – ' + dLong_(dd) + ' · Roton Music',
         snaps: all.filter(function(r){ return repWeekIdx_(r.week) < repWeekIdx_(endW); }), base: pb, maxBars: 12, newStations: null, from: d0, newTitle: 'New on air in the last 7 days' } }; }
   var from = null;
   if (kind === 'month') from = new Date(ed.getTime() - 30 * 864e5);
